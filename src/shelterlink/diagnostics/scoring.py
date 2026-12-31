@@ -806,7 +806,8 @@ def score_speed(
         pct = 100.0 * speed.download_mbps / plan_down if plan_down else 0
         # Gigabit Ethernet tops out near 940 Mbps after protocol overhead.
         typical_gigabit = plan_down >= 900 and 600 <= speed.download_mbps <= 980
-        if pct >= 80 or typical_gigabit:
+        wired_gigabit_ok = plan_down >= 900 and speed.download_mbps >= 900 and (link is None or link >= 900)
+        if pct >= 80 or typical_gigabit or wired_gigabit_ok:
             status, sev = Status.PASS, Severity.INFO
         elif pct >= 50 or (plan_down >= 900 and speed.download_mbps >= 500):
             status, sev = Status.WARN, Severity.MEDIUM
@@ -814,11 +815,13 @@ def score_speed(
             status, sev = Status.FAIL, Severity.HIGH
         link_txt = f" Adapter link {link:.0f} Mbps." if link else ""
         providers = []
+        if speed.ookla_down_mbps is not None:
+            providers.append(f"Ookla {speed.ookla_down_mbps:.0f}")
         if speed.cloudflare_down_mbps is not None:
             providers.append(f"Cloudflare {speed.cloudflare_down_mbps:.0f}")
         if speed.ndt7_down_mbps is not None:
             providers.append(f"M-Lab ndt7 {speed.ndt7_down_mbps:.0f}")
-        provider_txt = (" Best of: " + ", ".join(providers) + " Mbps.") if providers else ""
+        provider_txt = (" Compared: " + ", ".join(providers) + " Mbps.") if providers else ""
         note = ""
         if plan_down >= 900:
             note = (
@@ -852,11 +855,13 @@ def score_speed(
         else:
             status, sev = Status.FAIL, Severity.HIGH
         up_providers = []
+        if speed.ookla_up_mbps is not None:
+            up_providers.append(f"Ookla {speed.ookla_up_mbps:.0f}")
         if speed.cloudflare_up_mbps is not None:
             up_providers.append(f"Cloudflare {speed.cloudflare_up_mbps:.0f}")
         if speed.ndt7_up_mbps is not None:
             up_providers.append(f"M-Lab ndt7 {speed.ndt7_up_mbps:.0f}")
-        up_txt = (" Best of: " + ", ".join(up_providers) + " Mbps.") if up_providers else ""
+        up_txt = (" Compared: " + ", ".join(up_providers) + " Mbps.") if up_providers else ""
         results.append(
             check(
                 "speed_up",

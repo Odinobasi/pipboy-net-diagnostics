@@ -52,6 +52,8 @@ class Settings:
     preferred_dns: str = "1.1.1.1"
     last_adapter: str = ""
     modem_model: str = ""
+    ookla_license_accepted: bool = False
+    ookla_server_id: str = ""
     schema: int = SETTINGS_SCHEMA
     extra: dict[str, Any] = field(default_factory=dict)
 

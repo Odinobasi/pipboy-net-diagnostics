@@ -138,6 +138,8 @@ def run_speed_test(
     up_seconds: float = 12.0,
     streams: int = 16,
     link_mbps: float | None = None,
+    ookla_accepted: bool = False,
+    ookla_server_id: str = "",
 ) -> SpeedSample:
     idle = measure_latency()
     if progress:
@@ -153,8 +155,22 @@ def run_speed_test(
         ndt_down, ndt_up = run_ndt7(seconds=10.0)
     except Exception:
         ndt_down = ndt_up = None
-    best_down = max(v for v in (down, ndt_down) if v is not None) if any(v is not None for v in (down, ndt_down)) else down
-    best_up = max(v for v in (up, ndt_up) if v is not None) if any(v is not None for v in (up, ndt_up)) else up
+    ookla = {"ok": False}
+    if ookla_accepted:
+        try:
+            from .ookla import run_ookla
+
+            if progress:
+                progress("ookla", 0)
+            ookla = run_ookla(True, ookla_server_id)
+        except Exception as exc:
+            ookla = {"ok": False, "error": str(exc)}
+    ookla_down = ookla.get("download_mbps") if ookla.get("ok") else None
+    ookla_up = ookla.get("upload_mbps") if ookla.get("ok") else None
+    fallback_down = max(v for v in (down, ndt_down) if v is not None) if any(v is not None for v in (down, ndt_down)) else down
+    fallback_up = max(v for v in (up, ndt_up) if v is not None) if any(v is not None for v in (up, ndt_up)) else up
+    best_down = ookla_down if ookla_down is not None else fallback_down
+    best_up = ookla_up if ookla_up is not None else fallback_up
     loaded = max(v for v in (down_lat, up_lat, idle) if v is not None) if any(
         v is not None for v in (down_lat, up_lat)
     ) else None
@@ -166,6 +182,15 @@ def run_speed_test(
         note_parts.append(f"M-Lab ndt7 {ndt_down or 0:.0f}/{ndt_up or 0:.0f} Mbps")
     else:
         note_parts.append("M-Lab ndt7 did not complete")
+    if ookla_down is not None:
+        note_parts.append(
+            f"Ookla {ookla_down:.0f}/{ookla_up or 0:.0f} Mbps"
+            + (f" via {ookla.get('server')}" if ookla.get("server") else "")
+        )
+    elif ookla_accepted:
+        note_parts.append("Ookla unavailable: " + str(ookla.get("error") or "no result"))
+    else:
+        note_parts.append("Ookla skipped until the license is accepted")
     if link_mbps:
         note_parts.append(f"adapter link {link_mbps:.0f} Mbps")
     return SpeedSample(
@@ -175,11 +200,15 @@ def run_speed_test(
         download_latency_ms=None if down_lat is None else round(down_lat, 1),
         upload_latency_ms=None if up_lat is None else round(up_lat, 1),
         bufferbloat_grade=grade,
-        server="best of Cloudflare and M-Lab ndt7",
+        server="Ookla Speedtest" if ookla_down is not None else "best of Cloudflare and M-Lab ndt7",
         cloudflare_down_mbps=round(down, 1),
         cloudflare_up_mbps=round(up, 1),
         ndt7_down_mbps=ndt_down,
         ndt7_up_mbps=ndt_up,
+        ookla_down_mbps=ookla_down,
+        ookla_up_mbps=ookla_up,
+        ookla_latency_ms=ookla.get("latency_ms") if ookla.get("ok") else None,
+        ookla_server=str(ookla.get("server") or ""),
         link_mbps=link_mbps,
         note="; ".join(note_parts),
     )
