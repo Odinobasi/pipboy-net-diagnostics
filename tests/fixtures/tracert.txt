@@ -1,0 +1,8 @@
+Tracing route to 1.1.1.1 over a maximum of 8 hops
+
+  1     1 ms     1 ms     1 ms  10.0.0.1
+  2     8 ms     9 ms     8 ms  96.120.12.45
+  3    10 ms     9 ms    10 ms  po-302-1222-rur02.seattle.wa.seattle.comcast.net [68.87.182.133]
+  4    12 ms    11 ms    12 ms  1.1.1.1
+
+Trace complete.
