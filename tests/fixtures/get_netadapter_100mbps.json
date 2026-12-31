@@ -1,0 +1,15 @@
+[
+  {
+    "Name": "Ethernet",
+    "InterfaceDescription": "Realtek PCIe GbE Family Controller",
+    "Status": "Up",
+    "MacAddress": "00-E0-4C-68-12-34",
+    "LinkSpeed": "100 Mbps",
+    "FullDuplex": true,
+    "MediaType": "802.3",
+    "DriverVersion": "10.52.123.2024",
+    "DriverDate": "2024-06-12",
+    "DriverProvider": "Realtek",
+    "ifIndex": 12
+  }
+]

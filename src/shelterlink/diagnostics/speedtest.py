@@ -1,0 +1,158 @@
+"""Cloudflare multi-stream speed test and loaded-latency (bufferbloat) measurement."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+import urllib.request
+from typing import Callable
+
+from ..models import SpeedSample
+from .scoring import bufferbloat_grade
+
+DOWN_URL = "https://speed.cloudflare.com/__down?bytes={bytes}"
+UP_URL = "https://speed.cloudflare.com/__up"
+Progress = Callable[[str, float], None]
+
+
+def _http_download(nbytes: int, stop: threading.Event, counter: list[int], lock: threading.Lock) -> None:
+    url = DOWN_URL.format(bytes=nbytes)
+    req = urllib.request.Request(url, headers={"User-Agent": "ShelterLink/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            while not stop.is_set():
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                with lock:
+                    counter[0] += len(chunk)
+    except Exception:
+        return
+
+
+def _http_upload(nbytes: int, stop: threading.Event, counter: list[int], lock: threading.Lock) -> None:
+    payload = b"0" * min(nbytes, 256 * 1024)
+    sent = 0
+    while not stop.is_set() and sent < nbytes:
+        try:
+            req = urllib.request.Request(
+                UP_URL,
+                data=payload,
+                method="POST",
+                headers={"User-Agent": "ShelterLink/1.0", "Content-Type": "application/octet-stream"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                resp.read()
+            sent += len(payload)
+            with lock:
+                counter[0] += len(payload)
+        except Exception:
+            return
+
+
+def _run_streams(kind: str, streams: int, seconds: float, progress: Progress | None) -> float:
+    stop = threading.Event()
+    counter = [0]
+    lock = threading.Lock()
+    threads = []
+    target = _http_download if kind == "down" else _http_upload
+    chunk = 25_000_000 if kind == "down" else 8_000_000
+    for _ in range(streams):
+        thread = threading.Thread(target=target, args=(chunk, stop, counter, lock), daemon=True)
+        thread.start()
+        threads.append(thread)
+    start = time.perf_counter()
+    last = 0
+    while time.perf_counter() - start < seconds:
+        time.sleep(0.25)
+        with lock:
+            now = counter[0]
+        elapsed = max(0.001, time.perf_counter() - start)
+        mbps = (now * 8) / elapsed / 1_000_000
+        if progress:
+            progress(kind, mbps)
+        last = now
+        # Recycle finished download threads so the pipe stays full on gigabit.
+        if kind == "down":
+            alive = [t for t in threads if t.is_alive()]
+            while len(alive) < streams and time.perf_counter() - start < seconds:
+                thread = threading.Thread(target=target, args=(chunk, stop, counter, lock), daemon=True)
+                thread.start()
+                threads.append(thread)
+                alive.append(thread)
+    stop.set()
+    elapsed = max(0.001, time.perf_counter() - start)
+    with lock:
+        total = counter[0]
+    return (total * 8) / elapsed / 1_000_000
+
+
+def tcp_ping_ms(host: str = "1.1.1.1", port: int = 443, timeout: float = 1.5) -> float | None:
+    start = time.perf_counter()
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return (time.perf_counter() - start) * 1000.0
+    except OSError:
+        return None
+
+
+def measure_latency(samples: int = 6, host: str = "1.1.1.1") -> float | None:
+    values = []
+    for _ in range(samples):
+        ms = tcp_ping_ms(host)
+        if ms is not None:
+            values.append(ms)
+    if not values:
+        return None
+    values.sort()
+    return values[len(values) // 2]
+
+
+def loaded_latency(kind: str, streams: int, seconds: float, progress: Progress | None) -> tuple[float, float | None]:
+    samples: list[float] = []
+    stop = threading.Event()
+
+    def pinger():
+        while not stop.is_set():
+            ms = tcp_ping_ms()
+            if ms is not None:
+                samples.append(ms)
+            time.sleep(0.2)
+
+    thread = threading.Thread(target=pinger, daemon=True)
+    thread.start()
+    mbps = _run_streams(kind, streams, seconds, progress)
+    stop.set()
+    thread.join(timeout=2)
+    loaded = None
+    if samples:
+        samples.sort()
+        loaded = samples[len(samples) // 2]
+    return mbps, loaded
+
+
+def run_speed_test(
+    progress: Progress | None = None,
+    down_seconds: float = 12.0,
+    up_seconds: float = 10.0,
+    streams: int = 8,
+) -> SpeedSample:
+    idle = measure_latency()
+    if progress:
+        progress("idle", idle or 0)
+    down, down_lat = loaded_latency("down", streams, down_seconds, progress)
+    up, up_lat = loaded_latency("up", max(4, streams // 2), up_seconds, progress)
+    loaded = max(v for v in (down_lat, up_lat, idle) if v is not None) if any(
+        v is not None for v in (down_lat, up_lat)
+    ) else None
+    grade = bufferbloat_grade(idle, loaded)
+    return SpeedSample(
+        download_mbps=round(down, 1),
+        upload_mbps=round(up, 1),
+        idle_latency_ms=None if idle is None else round(idle, 1),
+        download_latency_ms=None if down_lat is None else round(down_lat, 1),
+        upload_latency_ms=None if up_lat is None else round(up_lat, 1),
+        bufferbloat_grade=grade,
+        server="Cloudflare",
+    )

@@ -1,0 +1,51 @@
+[
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Energy-Efficient Ethernet",
+    "DisplayValue": "Enabled",
+    "RegistryKeyword": "*EEE",
+    "RegistryValue": "1"
+  },
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Speed & Duplex",
+    "DisplayValue": "Auto Negotiation",
+    "RegistryKeyword": "*SpeedDuplex",
+    "RegistryValue": "0"
+  },
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Jumbo Frame",
+    "DisplayValue": "Disabled",
+    "RegistryKeyword": "*JumboPacket",
+    "RegistryValue": "1514"
+  },
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Interrupt Moderation",
+    "DisplayValue": "Enabled",
+    "RegistryKeyword": "*InterruptModeration",
+    "RegistryValue": "1"
+  },
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Flow Control",
+    "DisplayValue": "Rx & Tx Enabled",
+    "RegistryKeyword": "*FlowControl",
+    "RegistryValue": "3"
+  },
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Large Send Offload v2 (IPv4)",
+    "DisplayValue": "Enabled",
+    "RegistryKeyword": "*LsoV2IPv4",
+    "RegistryValue": "1"
+  },
+  {
+    "Name": "Ethernet",
+    "DisplayName": "Selective Suspend",
+    "DisplayValue": "Enabled",
+    "RegistryKeyword": "SelectiveSuspend",
+    "RegistryValue": "1"
+  }
+]

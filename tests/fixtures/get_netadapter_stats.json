@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Ethernet",
+    "ReceivedBytes": 9123456789,
+    "SentBytes": 1234567890,
+    "ReceivedPacketErrors": 0,
+    "OutboundPacketErrors": 0,
+    "ReceivedDiscardedPackets": 2,
+    "OutboundDiscardedPackets": 0
+  }
+]
