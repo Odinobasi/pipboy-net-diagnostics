@@ -9,3 +9,5 @@ build/
 .idea/
 .vscode/
 *.egg-info/
+
+ShelterLink-crash.log
