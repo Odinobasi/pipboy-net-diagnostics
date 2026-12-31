@@ -34,28 +34,59 @@ from .scoring import (
     score_errors,
     score_ipconfig,
     score_link_speed,
+    score_modem,
     score_ping,
+    score_services,
     score_speed,
     score_tcp,
     score_usb,
     score_wifi_alongside,
 )
+from ..settings import plan_up_floor
 from .speedtest import run_speed_test
 
-Progress = Callable[[str], None]
+Progress = Callable[..., None]
+
+
+class StepProgress:
+    def __init__(self, callback: Progress | None, total: int) -> None:
+        self.callback = callback
+        self.total = total
+        self.step = 0
+
+    def emit(self, name: str, line: str | None = None) -> None:
+        self.step += 1
+        payload = {
+            "step": self.step,
+            "total": self.total,
+            "name": name,
+            "line": line or name,
+        }
+        if self.callback:
+            self.callback(payload)
 
 
 def _ping_live(target: str, count: int = 4) -> PingResult:
+    if not target:
+        result = PingResult(target=target, error="no gateway address")
+        return result
     if not is_windows():
         return PingResult(target=target, sent=count, received=count, loss_pct=0, avg_ms=14, samples_ms=[13, 14, 15, 14])
-    _, out, err = run_command(["ping", "-n", str(count), target], timeout=20)
-    return parse_ping(out or err, target=target)
+    # Each reply can take up to ~1s; give the command room, but never raise.
+    timeout = max(12.0, count * 2.5 + 4)
+    code, out, err = run_command(["ping", "-n", str(count), "-w", "1000", target], timeout=timeout)
+    result = parse_ping(out or err, target=target)
+    if code == 124 or (result.received == 0 and not result.samples_ms):
+        result.error = err or out or f"ping exited {code}"
+    return result
 
 
 def _tracert_live(target: str = "1.1.1.1") -> str:
     if not is_windows():
         return demo_snapshot()["tracert"]
-    _, out, err = run_command(["tracert", "-d", "-h", "8", "-w", "800", target], timeout=40)
+    code, out, err = run_command(["tracert", "-d", "-h", "8", "-w", "800", target], timeout=45)
+    if code == 124 and not out:
+        return err or "tracert timed out"
     return out or err
 
 
@@ -67,9 +98,12 @@ def run_scan(
     speed_progress=None,
 ) -> ScanReport:
     started = utc_now()
-    if progress:
-        progress("Collecting adapter and Windows network data...")
-    snap = collect_snapshot(force_demo=force_demo)
+    steps = StepProgress(progress, 7)
+    steps.emit("Collecting adapter and Windows network data")
+    try:
+        snap = collect_snapshot(force_demo=force_demo)
+    except Exception as exc:
+        snap = {"demo": force_demo, "hostname": socket.gethostname(), "collect_error": str(exc)}
     demo = bool(snap.get("demo"))
     hosts = parse_hosts(snap.get("hosts") or "")
     adapters = parse_netadapter_json(snap.get("netadapter") or "[]")
@@ -79,6 +113,16 @@ def run_scan(
     tcp = parse_netsh_tcp_global(snap.get("tcp") or "")
     routes = parse_route_print(snap.get("route") or "")
     checks = []
+    if snap.get("collect_error"):
+        checks.append(
+            check(
+                "collect",
+                "STATUS",
+                "Data collection",
+                Status.WARN,
+                f"Some Windows data could not be collected: {snap.get('collect_error')}",
+            )
+        )
 
     up = active_up(adapters)
     ethernet = next((a for a in up if looks_ethernet(a)), None)
@@ -116,6 +160,7 @@ def run_scan(
         checks.append(check("adapter", "LINK", "Active adapter", Status.FAIL, "No adapter is Up."))
 
     checks.append(score_wifi_alongside(adapters, routes))
+    steps.emit("Checking IP configuration and TCP stack", checks[-1].summary if checks else "")
     checks.extend(score_ipconfig(ipcfg, routes))
     checks.extend(score_tcp(tcp))
 
@@ -165,21 +210,13 @@ def run_scan(
         )
 
     services = snap.get("services") or {}
-    needed = ["Dhcp", "Dnscache", "NlaSvc", "nsi"]
-    missing = [name for name in needed if str(services.get(name, "Running")).lower() not in {"running", "4"}]
-    if missing:
-        checks.append(
-            check(
-                "services",
-                "STATUS",
-                "Networking services",
-                Status.FAIL,
-                "Not running: " + ", ".join(missing),
-                advice="Start DHCP Client, DNS Client, and Network Location Awareness.",
-            )
-        )
-    else:
-        checks.append(check("services", "STATUS", "Networking services", Status.PASS, "DHCP, DNS, NLA, and NSI are running."))
+    service_check = score_services(
+        services,
+        snap.get("service_start") or {},
+        str(snap.get("connectivity") or ""),
+    )
+    checks.append(service_check)
+    steps.emit("Checking Windows networking services", service_check.summary)
 
     if snap.get("firewall"):
         checks.append(check("firewall", "STATUS", "Firewall profile", Status.INFO, str(snap.get("firewall"))[:180]))
@@ -209,17 +246,40 @@ def run_scan(
         if adapter.gateway:
             gateway = adapter.gateway[0]
             break
-    gateway = gateway or "10.0.0.1"
+    if not gateway and routes.default_routes:
+        gateway = routes.default_routes[0].gateway
 
-    if progress:
-        progress("Pinging the gateway and tracing the first hops...")
-    if demo:
+    steps.emit("Pinging the gateway and tracing the first hops")
+    if not gateway:
+        checks.append(
+            check(
+                "ping_gateway",
+                "ROUTER",
+                "Gateway latency",
+                Status.WARN,
+                "No default gateway was found, so the gateway ping was skipped.",
+            )
+        )
+        hops = []
+    elif demo:
         gw_ping = parse_ping(snap.get("ping_gateway") or "", target=gateway)
         hops = parse_tracert(snap.get("tracert") or "")
+        checks.append(score_ping(gw_ping, "ROUTER", "Gateway latency", warn_ms=5, fail_ms=20))
     else:
         gw_ping = _ping_live(gateway, 8)
+        if gw_ping.error and gw_ping.received == 0:
+            checks.append(
+                check(
+                    "ping_gateway",
+                    "ROUTER",
+                    "Gateway latency",
+                    Status.WARN,
+                    f"Gateway ping did not finish: {gw_ping.error}",
+                )
+            )
+        else:
+            checks.append(score_ping(gw_ping, "ROUTER", "Gateway latency", warn_ms=5, fail_ms=20))
         hops = parse_tracert(_tracert_live())
-    checks.append(score_ping(gw_ping, "ROUTER", "Gateway latency", warn_ms=5, fail_ms=20))
     model = snap.get("gateway_model") or "unknown"
     checks.append(
         check(
@@ -240,9 +300,11 @@ def run_scan(
             "UPnP/SSDP responded." if snap.get("upnp") else "No UPnP response (this is common and not always a fault).",
         )
     )
-    checks.append(score_double_nat(hops, gateway))
-    hop_text = ", ".join(h.address or "*" for h in hops[:4]) or "no hops"
+    nat = score_double_nat(hops, gateway, wan_ip=str(snap.get("wan_ip") or ""))
+    checks.append(nat)
+    hop_text = nat.detail or (", ".join(h.address or "*" for h in hops[:6]) or "no hops")
     checks.append(check("hops", "ROUTER", "First traceroute hops", Status.INFO, hop_text))
+    steps.emit("Checking internet reachability and DNS", nat.summary)
 
     isp = snap.get("isp") or snap.get("org") or ""
     public_ip = snap.get("public_ip") or ""
@@ -290,11 +352,13 @@ def run_scan(
 
     speed = SpeedSample()
     demo_speed = snap.get("speed") or {}
+    link_mbps = None
+    if primary and primary.link_speed_bps:
+        link_mbps = primary.link_speed_bps / 1_000_000
     if run_speed and not demo:
-        if progress:
-            progress("Running multi-stream download, upload, and bufferbloat tests...")
+        steps.emit("Running multi-stream Cloudflare and M-Lab speed tests")
         try:
-            speed = run_speed_test(progress=speed_progress)
+            speed = run_speed_test(progress=speed_progress, link_mbps=link_mbps)
         except Exception as exc:
             checks.append(check("speed_error", "SPEED", "Speed test", Status.WARN, f"Speed test failed: {exc}"))
     elif demo_speed:
@@ -309,8 +373,39 @@ def run_scan(
             download_latency_ms=demo_speed.get("download_latency_ms"),
             upload_latency_ms=demo_speed.get("upload_latency_ms"),
             bufferbloat_grade=bufferbloat_grade(idle, loaded),
+            cloudflare_down_mbps=demo_speed.get("download_mbps"),
+            cloudflare_up_mbps=demo_speed.get("upload_mbps"),
+            ndt7_down_mbps=demo_speed.get("ndt7_down_mbps", 918.0),
+            ndt7_up_mbps=demo_speed.get("ndt7_up_mbps", 33.0),
+            link_mbps=link_mbps or 1000.0,
+            note="Demo fixtures: Cloudflare and M-Lab ndt7",
         )
-    checks.extend(score_speed(speed, settings.plan_down_mbps, settings.plan_up_mbps))
+        steps.emit("Speed test (demo fixtures)", f"{speed.download_mbps} Mbps down")
+    checks.extend(
+        score_speed(
+            speed,
+            settings.plan_down_mbps,
+            settings.plan_up_mbps,
+            up_floor=getattr(settings, "plan_up_floor_mbps", None)
+            or plan_up_floor(settings.plan_name, settings.plan_up_mbps),
+        )
+    )
+    modem_info = snap.get("modem") or {}
+    if not demo and not modem_info:
+        try:
+            from .modem import read_modem_status
+
+            modem_info = read_modem_status()
+        except Exception:
+            modem_info = {"reachable": False}
+    checks.append(
+        score_modem(
+            speed.download_mbps,
+            settings.plan_down_mbps,
+            getattr(settings, "modem_model", ""),
+            modem_info,
+        )
+    )
 
     hosts_summary = hosts.informational_text()
     checks.append(
@@ -339,6 +434,5 @@ def run_scan(
         hosts_summary=hosts_summary,
         raw={"gateway": gateway, "gateway_model": model, "public_ip": public_ip, "isp": isp},
     )
-    if progress:
-        progress("Scan complete.")
+    steps.emit("Scan complete", f"Overall {report.overall.value}")
     return report

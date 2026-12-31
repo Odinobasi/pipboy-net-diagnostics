@@ -34,16 +34,24 @@ def run_command(
 ) -> tuple[int, str, str]:
     _guard_command(command)
     use_shell = bool(shell) if shell is not None else isinstance(command, str)
-    completed = subprocess.run(
-        command,
-        shell=use_shell,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        encoding="utf-8",
-        errors="replace",
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
-    )
+    try:
+        completed = subprocess.run(
+            command,
+            shell=use_shell,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout.decode("utf-8", errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        stderr = exc.stderr.decode("utf-8", errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        reason = f"timed out after {timeout:.0f} seconds"
+        return 124, stdout, (stderr + "\n" + reason).strip()
+    except OSError as exc:
+        return 127, "", str(exc)
     return completed.returncode, completed.stdout or "", completed.stderr or ""
 
 

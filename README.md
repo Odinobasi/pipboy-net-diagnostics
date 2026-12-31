@@ -2,7 +2,11 @@
 
 Personal Windows 10/11 network and internet diagnostics for a home PC on Xfinity gigabit, hardwired through Ethernet (including USB Ethernet adapters). The interface is an original retro vault CRT look: phosphor green, scanlines, and a helmeted technician mascot. It is not affiliated with any game studio and does not use third-party game art or trademarks.
 
-Portable single-file exe. No installer. Runs unelevated; Administrator approval is requested only for fixes that need it.
+Portable single-file exe. No installer. It asks for Administrator approval once at launch and runs elevated.
+
+## SmartScreen
+
+The exe is not code-signed. Windows may show **Windows protected your PC**. Click **More info**, then **Run anyway**.
 
 ## Hosts file guarantee
 
@@ -28,7 +32,7 @@ Portable single-file exe. No installer. Runs unelevated; Administrator approval 
 - Summary vs your plan, likely bottleneck, prioritized fixes, HTML/text reports, history chart
 - Auto-update from this repo’s latest `v*` GitHub Release on launch and on **REFRESH / UPDATE**
 
-Default plan comparison is **Xfinity 1 Gig: 1000 Mbps down / 100 Mbps up** (2026 advertised tier). Change it on the DATA tab. Older gigabit markets sometimes listed ~35 Mbps upload; set the numbers to match your bill.
+Default plan comparison is **Xfinity 1 Gig with a conservative 35 Mbps upload**, because many gigabit addresses are still on older nodes. Mid-split and DOCSIS 4.0 tiers are on the DATA tab. Upload varies by area; set the numbers from your Broadband Facts label.
 
 ## Run
 
@@ -54,7 +58,7 @@ Each recommended problem gets a **Fix** button. **Fix all recommended** applies 
 
 1. Shows exactly what it will change
 2. Asks for confirmation
-3. Requests UAC only when needed
+3. Runs in the already-elevated session
 4. Records the prior value
 5. Offers **Undo last fix**
 6. Re-scans afterwards
@@ -67,7 +71,7 @@ Last-resort stack resets (`netsh int ip reset`, `netsh winsock reset`, Windows N
 
 1. Bump `__version__` in `src/shelterlink/__init__.py`
 2. Commit and merge to `main`
-3. Tag and push: `git tag v1.0.0 && git push origin v1.0.0`
+3. Tag and push: `git tag v1.0.1 && git push origin v1.0.1`
 4. GitHub Actions builds `ShelterLink-portable.exe` on `windows-latest` and publishes the Release
 
 Keep the asset name `ShelterLink-portable.exe` so auto-update can find it.

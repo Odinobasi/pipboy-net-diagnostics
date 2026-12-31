@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..models import CheckResult, Severity, SpeedSample, Status, worst_status
 from ..parsers.netadapter import (
     HARMFUL_PROPERTIES,
@@ -71,7 +73,8 @@ def score_link_speed(adapter: NetAdapter, plan_down: float) -> CheckResult:
             detail=f"Adapter {adapter.name} reports {adapter.link_speed or mbps}.",
             advice=(
                 "A 100 Mbps link is almost always a bad cable, damaged jack, or a 10/100 port. "
-                "Use Cat5e or better, try another router LAN port, and confirm the adapter is gigabit."
+                "Use Cat5e or better, try another router LAN port, and confirm the adapter is gigabit. "
+                "A passive RJ45 'splitter' only carries 100 Mbps and should be replaced with a gigabit switch."
             ),
             severity=Severity.CRITICAL,
             mbps=mbps,
@@ -455,7 +458,7 @@ def score_ping(result: PingResult, section: str, title: str, warn_ms: float, fai
         section,
         title,
         status,
-        f"{result.target}: avg {avg:.1f} ms, jitter {jitter:.1f} ms, loss {loss:.0f}%.",
+        f"{result.target}: avg {result.format_avg()}, jitter {jitter:.1f} ms, loss {loss:.0f}%.",
         severity=sev,
         avg_ms=avg,
         jitter_ms=jitter,
@@ -463,20 +466,216 @@ def score_ping(result: PingResult, section: str, title: str, warn_ms: float, fai
     )
 
 
-def score_double_nat(hops: list[TraceHop], gateway: str) -> CheckResult:
-    flagged, note = detect_double_nat(hops, gateway)
-    if flagged:
+def score_double_nat(hops: list[TraceHop], gateway: str, wan_ip: str = "") -> CheckResult:
+    from ..parsers.tracert import classify_nat, hop_chain
+
+    result = classify_nat(hops, gateway, wan_ip=wan_ip)
+    chain = hop_chain(hops, gateway)
+    kind = result["kind"]
+    if kind == "double_nat":
         return check(
             "double_nat",
             "ROUTER",
             "Double NAT",
             Status.WARN,
-            "A second router appears to be in front of this PC.",
-            detail=note,
-            advice="If you have an Xfinity gateway plus your own router, put one of them in bridge mode.",
+            "A second home router appears to be in front of this PC.",
+            detail=f"{result['detail']} Gateway chain: {chain}",
+            advice=(
+                "If you have your own router behind an ISP gateway, put the ISP gateway "
+                "in bridge mode, or set your router to access-point mode. ShelterLink will not change router settings."
+            ),
             severity=Severity.MEDIUM,
         )
-    return check("double_nat", "ROUTER", "Double NAT", Status.PASS, "No extra private hop after the gateway.")
+    if kind in {"isp_private", "cgnat"}:
+        return check(
+            "double_nat",
+            "ROUTER",
+            "Double NAT",
+            Status.INFO,
+            result["detail"],
+            detail=f"Gateway chain: {chain}",
+        )
+    return check(
+        "double_nat",
+        "ROUTER",
+        "Double NAT",
+        Status.PASS,
+        "No second home router detected.",
+        detail=f"Gateway chain: {chain}",
+    )
+
+
+# Manufacturer DOCSIS channel counts. 16x4 DOCSIS 3.0 modems commonly top out
+# around 600-680 Mbps; 8x4 models are lower. Sources: Arris/CommScope SB6183
+# and SB6141 datasheets; Motorola MB7420 product page.
+MODEM_CAPS = {
+    "sb6141": {"channels": "8x4", "docsis": "3.0", "cap_mbps": 343},
+    "sb6183": {"channels": "16x4", "docsis": "3.0", "cap_mbps": 686},
+    "mb7420": {"channels": "16x4", "docsis": "3.0", "cap_mbps": 686},
+    "cm600": {"channels": "24x8", "docsis": "3.0", "cap_mbps": 960},
+    "sb8200": {"channels": "32x8", "docsis": "3.1", "cap_mbps": 2000},
+    "coda56": {"channels": "2x2 OFDM", "docsis": "3.1", "cap_mbps": 2500},
+}
+
+
+def score_modem(download_mbps: float | None, plan_down: float, modem_model: str, modem_info: dict | None) -> CheckResult:
+    info = modem_info or {}
+    model = (modem_model or info.get("model") or "").strip()
+    key = model.lower().replace(" ", "")
+    known = None
+    for name, spec in MODEM_CAPS.items():
+        if name in key:
+            known = spec
+            break
+    detail_parts = []
+    if info.get("reachable"):
+        detail_parts.append(
+            f"Modem page: model {info.get('model') or 'unknown'}, DOCSIS {info.get('docsis') or 'unknown'}, "
+            f"downstream channels {info.get('ds_channels') or '?'}, upstream channels {info.get('us_channels') or '?'}."
+        )
+        if info.get("power") or info.get("snr"):
+            detail_parts.append(f"Power {info.get('power') or 'n/a'}; SNR {info.get('snr') or 'n/a'}.")
+    if known:
+        detail_parts.append(
+            f"{model} is listed as DOCSIS {known['docsis']} {known['channels']}, about {known['cap_mbps']} Mbps max."
+        )
+    well_under = (
+        download_mbps is not None and plan_down >= 900 and download_mbps < 0.75 * plan_down
+    )
+    advice = (
+        "An older DOCSIS 3.0 modem can cap downloads below gigabit. "
+        "16x4 channel models often top out around 600-680 Mbps. "
+        "A DOCSIS 3.1 modem is the usual fix for a gigabit plan."
+    )
+    if known and download_mbps and download_mbps <= known["cap_mbps"] * 1.05 and known["cap_mbps"] < plan_down:
+        return check(
+            "modem",
+            "INTERNET",
+            "Cable modem",
+            Status.WARN,
+            f"Download is near the known cap of {model or 'this modem'}.",
+            detail=" ".join(detail_parts),
+            advice=advice,
+            severity=Severity.MEDIUM,
+        )
+    if well_under:
+        return check(
+            "modem",
+            "INTERNET",
+            "Cable modem",
+            Status.WARN,
+            "Download is well under the gigabit plan. An older modem is one possible cause.",
+            detail=" ".join(detail_parts) or "Modem status page was not reachable.",
+            advice=advice,
+            severity=Severity.LOW,
+        )
+    return check(
+        "modem",
+        "INTERNET",
+        "Cable modem",
+        Status.INFO,
+        f"Modem: {model or 'not specified'}.",
+        detail=" ".join(detail_parts) or "No modem status page was reachable at 192.168.100.1.",
+        advice=advice if well_under else "",
+    )
+
+
+_SERVICE_STATUS = {
+    "1": "stopped",
+    "4": "running",
+    "stopped": "stopped",
+    "running": "running",
+    "startpending": "startpending",
+    "stoppending": "stoppending",
+}
+_START_TYPE = {
+    "2": "automatic",
+    "3": "manual",
+    "4": "disabled",
+    "automatic": "automatic",
+    "manual": "manual",
+    "disabled": "disabled",
+}
+
+
+def _norm_service_status(value: Any) -> str:
+    if isinstance(value, dict):
+        value = value.get("Status") or value.get("value") or value
+    return _SERVICE_STATUS.get(str(value).strip().lower(), str(value).strip().lower())
+
+
+def _norm_start_type(value: Any) -> str:
+    return _START_TYPE.get(str(value).strip().lower(), str(value).strip().lower())
+
+
+def score_services(
+    services: dict[str, Any],
+    start_types: dict[str, Any] | None = None,
+    ipv4_connectivity: str = "",
+) -> CheckResult:
+    """Score Windows networking services without treating trigger-start NLA as a failure.
+
+    On current Windows 11 builds NlaSvc may be absent, Manual/trigger-start, or
+    stopped while Get-NetConnectionProfile still reports Internet. Only FAIL when
+    a required service exists, is Disabled, AND connectivity is not Internet.
+    """
+    start_types = start_types or {}
+    connectivity = (ipv4_connectivity or "").strip().lower()
+    internet_ok = connectivity in {"internet", "4", ""}
+    notes = []
+    disabled_and_broken = []
+    critical_stopped = []
+
+    specs = [
+        ("Dhcp", True),
+        ("Dnscache", True),
+        ("nsi", True),
+        ("NlaSvc", False),
+        ("WlanSvc", False),
+    ]
+    for name, critical in specs:
+        if name not in services and name not in start_types:
+            notes.append(f"{name} is not present on this Windows build")
+            continue
+        status = _norm_service_status(services.get(name, ""))
+        start = _norm_start_type(start_types.get(name, ""))
+        if status == "running":
+            notes.append(f"{name} running")
+            continue
+        if start == "disabled" and not internet_ok:
+            disabled_and_broken.append(name)
+            notes.append(f"{name} is Disabled and connectivity is {ipv4_connectivity or 'unknown'}")
+            continue
+        if critical and status in {"stopped", "1"} and start == "automatic" and not internet_ok:
+            critical_stopped.append(name)
+            notes.append(f"{name} is stopped and connectivity is {ipv4_connectivity or 'unknown'}")
+            continue
+        notes.append(
+            f"{name} is {status or 'unknown'} (start {start or 'unknown'}); "
+            "not treated as a failure while the network is otherwise up"
+        )
+
+    detail = "; ".join(notes)
+    if disabled_and_broken or critical_stopped:
+        names = ", ".join(disabled_and_broken + critical_stopped)
+        return check(
+            "services",
+            "STATUS",
+            "Networking services",
+            Status.FAIL,
+            f"Required service problem: {names}",
+            detail=detail,
+            advice="Start DHCP Client and DNS Client if they are Disabled and the PC has no internet.",
+            severity=Severity.HIGH,
+        )
+    return check(
+        "services",
+        "STATUS",
+        "Networking services",
+        Status.PASS,
+        "Networking services look usable. NLA is not required to be Running.",
+        detail=detail,
+    )
 
 
 def score_tcp(tcp: TcpGlobal) -> list[CheckResult]:
@@ -591,27 +790,50 @@ def bufferbloat_grade(idle_ms: float | None, loaded_ms: float | None) -> str:
     return "F"
 
 
-def score_speed(speed: SpeedSample, plan_down: float, plan_up: float) -> list[CheckResult]:
+def score_speed(
+    speed: SpeedSample,
+    plan_down: float,
+    plan_up: float,
+    up_floor: float | None = None,
+) -> list[CheckResult]:
     results = []
+    link = speed.link_mbps
     if speed.download_mbps is None:
         results.append(
             check("speed_down", "SPEED", "Download", Status.WARN, "Download speed test did not finish.")
         )
     else:
         pct = 100.0 * speed.download_mbps / plan_down if plan_down else 0
-        if pct >= 80:
+        # Gigabit Ethernet tops out near 940 Mbps after protocol overhead.
+        typical_gigabit = plan_down >= 900 and 600 <= speed.download_mbps <= 980
+        if pct >= 80 or typical_gigabit:
             status, sev = Status.PASS, Severity.INFO
-        elif pct >= 50:
+        elif pct >= 50 or (plan_down >= 900 and speed.download_mbps >= 500):
             status, sev = Status.WARN, Severity.MEDIUM
         else:
             status, sev = Status.FAIL, Severity.HIGH
+        link_txt = f" Adapter link {link:.0f} Mbps." if link else ""
+        providers = []
+        if speed.cloudflare_down_mbps is not None:
+            providers.append(f"Cloudflare {speed.cloudflare_down_mbps:.0f}")
+        if speed.ndt7_down_mbps is not None:
+            providers.append(f"M-Lab ndt7 {speed.ndt7_down_mbps:.0f}")
+        provider_txt = (" Best of: " + ", ".join(providers) + " Mbps.") if providers else ""
+        note = ""
+        if plan_down >= 900:
+            note = (
+                " On a 1 Gbps Ethernet link, 600-940 Mbps is typical real-world throughput after "
+                "TCP/IP overhead. Gigabit Ethernet tops out around 940 Mbps. A result in that band "
+                "is usually overhead, not a bad cable."
+            )
         results.append(
             check(
                 "speed_down",
                 "SPEED",
                 "Download vs plan",
                 status,
-                f"{speed.download_mbps:.0f} Mbps down ({pct:.0f}% of {plan_down:.0f} Mbps plan).",
+                f"{speed.download_mbps:.0f} Mbps down ({pct:.0f}% of {plan_down:.0f} Mbps plan).{link_txt}{provider_txt}",
+                detail=(speed.note or "") + note,
                 severity=sev,
                 mbps=speed.download_mbps,
                 pct=pct,
@@ -621,19 +843,32 @@ def score_speed(speed: SpeedSample, plan_down: float, plan_up: float) -> list[Ch
         results.append(check("speed_up", "SPEED", "Upload", Status.WARN, "Upload speed test did not finish."))
     else:
         pct = 100.0 * speed.upload_mbps / plan_up if plan_up else 0
+        floor = up_floor if up_floor is not None else max(10.0, plan_up * 0.4)
+        # Upload varies by Xfinity area. Stay at WARN, not FAIL, inside the plausible floor.
         if pct >= 70:
             status, sev = Status.PASS, Severity.INFO
-        elif pct >= 40:
+        elif speed.upload_mbps >= floor or pct >= 40:
             status, sev = Status.WARN, Severity.MEDIUM
         else:
             status, sev = Status.FAIL, Severity.HIGH
+        up_providers = []
+        if speed.cloudflare_up_mbps is not None:
+            up_providers.append(f"Cloudflare {speed.cloudflare_up_mbps:.0f}")
+        if speed.ndt7_up_mbps is not None:
+            up_providers.append(f"M-Lab ndt7 {speed.ndt7_up_mbps:.0f}")
+        up_txt = (" Best of: " + ", ".join(up_providers) + " Mbps.") if up_providers else ""
         results.append(
             check(
                 "speed_up",
                 "SPEED",
                 "Upload vs plan",
                 status,
-                f"{speed.upload_mbps:.0f} Mbps up ({pct:.0f}% of {plan_up:.0f} Mbps plan).",
+                f"{speed.upload_mbps:.0f} Mbps up ({pct:.0f}% of {plan_up:.0f} Mbps plan).{up_txt}",
+                detail=(
+                    "Xfinity upload depends on the node at your address: about 20-40 Mbps on many "
+                    "older gigabit areas, about 100 Mbps on mid-split, higher on DOCSIS 4.0. "
+                    "Set your exact plan on the DATA tab."
+                ),
                 severity=sev,
                 mbps=speed.upload_mbps,
                 pct=pct,
@@ -691,9 +926,12 @@ def identify_bottleneck(checks: list[CheckResult], speed: SpeedSample, plan_down
         if nic_ok:
             return "ISP, router WAN, or congestion beyond the PC"
         return "PC or local network settings"
-    fails = [c for c in checks if c.status == Status.FAIL]
+    fails = [c for c in checks if c.status == Status.FAIL and c.id != "services"]
     if fails:
         return fails[0].title
+    service = next((c for c in checks if c.id == "services" and c.status == Status.FAIL), None)
+    if service:
+        return service.title
     warns = [c for c in checks if c.status == Status.WARN]
     if warns:
         return warns[0].title

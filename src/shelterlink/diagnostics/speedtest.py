@@ -134,25 +134,52 @@ def loaded_latency(kind: str, streams: int, seconds: float, progress: Progress |
 
 def run_speed_test(
     progress: Progress | None = None,
-    down_seconds: float = 12.0,
-    up_seconds: float = 10.0,
-    streams: int = 8,
+    down_seconds: float = 15.0,
+    up_seconds: float = 12.0,
+    streams: int = 16,
+    link_mbps: float | None = None,
 ) -> SpeedSample:
     idle = measure_latency()
     if progress:
         progress("idle", idle or 0)
     down, down_lat = loaded_latency("down", streams, down_seconds, progress)
-    up, up_lat = loaded_latency("up", max(4, streams // 2), up_seconds, progress)
+    up, up_lat = loaded_latency("up", max(8, streams // 2), up_seconds, progress)
+    ndt_down = ndt_up = None
+    try:
+        from .ndt7 import run_ndt7
+
+        if progress:
+            progress("ndt7", 0)
+        ndt_down, ndt_up = run_ndt7(seconds=10.0)
+    except Exception:
+        ndt_down = ndt_up = None
+    best_down = max(v for v in (down, ndt_down) if v is not None) if any(v is not None for v in (down, ndt_down)) else down
+    best_up = max(v for v in (up, ndt_up) if v is not None) if any(v is not None for v in (up, ndt_up)) else up
     loaded = max(v for v in (down_lat, up_lat, idle) if v is not None) if any(
         v is not None for v in (down_lat, up_lat)
     ) else None
     grade = bufferbloat_grade(idle, loaded)
+    note_parts = [
+        f"Cloudflare {down:.0f}/{up:.0f} Mbps",
+    ]
+    if ndt_down is not None or ndt_up is not None:
+        note_parts.append(f"M-Lab ndt7 {ndt_down or 0:.0f}/{ndt_up or 0:.0f} Mbps")
+    else:
+        note_parts.append("M-Lab ndt7 did not complete")
+    if link_mbps:
+        note_parts.append(f"adapter link {link_mbps:.0f} Mbps")
     return SpeedSample(
-        download_mbps=round(down, 1),
-        upload_mbps=round(up, 1),
+        download_mbps=round(best_down, 1) if best_down is not None else None,
+        upload_mbps=round(best_up, 1) if best_up is not None else None,
         idle_latency_ms=None if idle is None else round(idle, 1),
         download_latency_ms=None if down_lat is None else round(down_lat, 1),
         upload_latency_ms=None if up_lat is None else round(up_lat, 1),
         bufferbloat_grade=grade,
-        server="Cloudflare",
+        server="best of Cloudflare and M-Lab ndt7",
+        cloudflare_down_mbps=round(down, 1),
+        cloudflare_up_mbps=round(up, 1),
+        ndt7_down_mbps=ndt_down,
+        ndt7_up_mbps=ndt_up,
+        link_mbps=link_mbps,
+        note="; ".join(note_parts),
     )
