@@ -72,6 +72,10 @@ class SpeedSample:
     cloudflare_up_mbps: float | None = None
     ndt7_down_mbps: float | None = None
     ndt7_up_mbps: float | None = None
+    ookla_down_mbps: float | None = None
+    ookla_up_mbps: float | None = None
+    ookla_latency_ms: float | None = None
+    ookla_server: str = ""
     link_mbps: float | None = None
     note: str = ""
 

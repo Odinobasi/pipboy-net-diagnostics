@@ -50,11 +50,16 @@ def demo_snapshot() -> dict:
             "9.9.9.9": {"avg": 18.0, "jitter": 2.0, "loss": 0.0},
         },
         "speed": {
-            "download_mbps": 942.0,
-            "upload_mbps": 96.0,
+            "download_mbps": 901.6,
+            "upload_mbps": 41.9,
+            "ookla_down_mbps": 901.6,
+            "ookla_up_mbps": 41.9,
+            "ookla_server": "Comcast Richmond, VA",
             "idle_latency_ms": 14.0,
             "download_latency_ms": 28.0,
             "upload_latency_ms": 36.0,
+            "ndt7_down_mbps": 726.8,
+            "ndt7_up_mbps": 40.8,
         },
         "tcp_extra": {
             "network_throttling_index": 10,

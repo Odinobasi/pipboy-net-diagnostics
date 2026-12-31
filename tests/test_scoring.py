@@ -48,7 +48,8 @@ def test_demo_scan_does_not_flag_hosts():
     assert adobe
     assert all(c.status == Status.INFO for c in adobe)
     assert all(c.fix_id is None for c in adobe)
-    assert report.speed.download_mbps == 942.0
+    assert report.speed.download_mbps == 901.6
+    assert report.speed.ookla_down_mbps == 901.6
     bottleneck = identify_bottleneck(report.checks, report.speed, 1000)
     assert bottleneck
     # EEE is enabled in the fixture, so a warning is expected, not a hosts failure.

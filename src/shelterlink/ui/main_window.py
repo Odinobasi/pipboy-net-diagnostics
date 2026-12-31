@@ -219,8 +219,9 @@ class MainWindow(QMainWindow):
         gauges.addWidget(self.lat_gauge)
         layout.addLayout(gauges, 1)
         self.speed_label = QLabel(
-            "Speed test runs as part of RUN SCAN. 16-stream Cloudflare plus M-Lab ndt7, no signup. "
-            "Gigabit Ethernet typically tops out around 940 Mbps."
+            "Speed test runs as part of RUN SCAN. Primary engine is the official Ookla Speedtest CLI "
+            "(downloaded on demand after you accept the license). Cloudflare 16-stream and M-Lab ndt7 "
+            "are shown beside it. Gigabit Ethernet typically tops out around 940 Mbps."
         )
         self.speed_label.setWordWrap(True)
         layout.addWidget(self.speed_label)
@@ -299,6 +300,12 @@ class MainWindow(QMainWindow):
         self.modem_edit.setPlaceholderText("Optional, e.g. SB6183")
         self.modem_edit.setText(getattr(self.settings, "modem_model", ""))
         form.addRow("Modem model", self.modem_edit)
+        self.server_combo = QComboBox()
+        self.server_combo.addItem("Auto / nearest (Comcast Richmond if Ookla picks it)", "")
+        if getattr(self.settings, "ookla_server_id", ""):
+            self.server_combo.addItem(f"Saved server {self.settings.ookla_server_id}", self.settings.ookla_server_id)
+            self.server_combo.setCurrentIndex(1)
+        form.addRow("Ookla server", self.server_combo)
         layout.addWidget(box)
         save_btn = QPushButton("SAVE SETTINGS")
         save_btn.clicked.connect(self._save_plan)
@@ -363,12 +370,49 @@ class MainWindow(QMainWindow):
         if plan:
             self.settings.plan_up_floor_mbps = float(plan.get("up_floor") or plan_up_floor(self.settings.plan_name, self.settings.plan_up_mbps))
         self.settings.modem_model = self.modem_edit.text().strip()
+        self.settings.ookla_server_id = str(self.server_combo.currentData() or "")
         save_settings(self.settings)
         self.plan_label.setText(self._plan_text())
         self.sounds.play("ok")
 
+    def _ensure_ookla_acceptance(self) -> None:
+        if self.demo or self.settings.ookla_license_accepted:
+            return
+        from ..diagnostics.ookla import LICENSE_TEXT
+
+        answer = QMessageBox.question(
+            self,
+            "Ookla Speedtest license",
+            LICENSE_TEXT + "\n\nAccept the Ookla license and GDPR notice and use Speedtest CLI as the primary test?",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.settings.ookla_license_accepted = True
+            save_settings(self.settings)
+            self._refresh_ookla_servers()
+
+    def _refresh_ookla_servers(self) -> None:
+        if not self.settings.ookla_license_accepted or self.demo:
+            return
+        try:
+            from ..diagnostics.ookla import list_servers
+
+            servers = list_servers(True)
+        except Exception:
+            return
+        current = self.settings.ookla_server_id
+        self.server_combo.clear()
+        self.server_combo.addItem("Auto / nearest (Comcast Richmond if Ookla picks it)", "")
+        for server in servers[:20]:
+            label = f"{server.get('name', 'server')} — {server.get('location', '')} ({server.get('id')})"
+            self.server_combo.addItem(label, str(server.get("id") or ""))
+        if current:
+            idx = self.server_combo.findData(current)
+            if idx >= 0:
+                self.server_combo.setCurrentIndex(idx)
+
     def start_scan(self) -> None:
         self.sounds.play("click")
+        self._ensure_ookla_acceptance()
         self.scan_btn.setEnabled(False)
         self.statusBar().showMessage("Scanning...")
         self.progress_name.setText("STARTING SCAN")
@@ -485,6 +529,11 @@ class MainWindow(QMainWindow):
             pct = f" ({100 * report.speed.download_mbps / report.plan_down_mbps:.0f}% of plan)"
         link = f"  ·  Link {report.speed.link_mbps:.0f} Mbps" if report.speed.link_mbps else ""
         providers = []
+        if report.speed.ookla_down_mbps is not None:
+            providers.append(
+                f"Ookla {report.speed.ookla_down_mbps:.0f}/{report.speed.ookla_up_mbps or 0:.0f}"
+                + (f" ({report.speed.ookla_server})" if report.speed.ookla_server else "")
+            )
         if report.speed.cloudflare_down_mbps is not None:
             providers.append(
                 f"Cloudflare {report.speed.cloudflare_down_mbps:.0f}/{report.speed.cloudflare_up_mbps or 0:.0f}"
@@ -492,9 +541,10 @@ class MainWindow(QMainWindow):
         if report.speed.ndt7_down_mbps is not None:
             providers.append(f"ndt7 {report.speed.ndt7_down_mbps:.0f}/{report.speed.ndt7_up_mbps or 0:.0f}")
         provider_txt = ("  ·  " + "  ·  ".join(providers)) if providers else ""
+        primary = "Ookla" if report.speed.ookla_down_mbps is not None else "fallback"
         self.speed_label.setText(
-            f"Best download {report.speed.download_mbps} Mbps{pct}  ·  Best upload {report.speed.upload_mbps} Mbps"
-            f"{link}{provider_txt}  ·  {report.speed.server}"
+            f"{primary} download {report.speed.download_mbps} Mbps{pct}  ·  upload {report.speed.upload_mbps} Mbps"
+            f"{link}{provider_txt}"
         )
         self.bloat_label.setText(
             f"Bufferbloat grade: {report.speed.bufferbloat_grade}   "

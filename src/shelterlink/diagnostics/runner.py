@@ -358,7 +358,12 @@ def run_scan(
     if run_speed and not demo:
         steps.emit("Running multi-stream Cloudflare and M-Lab speed tests")
         try:
-            speed = run_speed_test(progress=speed_progress, link_mbps=link_mbps)
+            speed = run_speed_test(
+                progress=speed_progress,
+                link_mbps=link_mbps,
+                ookla_accepted=bool(getattr(settings, "ookla_license_accepted", False)),
+                ookla_server_id=str(getattr(settings, "ookla_server_id", "") or ""),
+            )
         except Exception as exc:
             checks.append(check("speed_error", "SPEED", "Speed test", Status.WARN, f"Speed test failed: {exc}"))
     elif demo_speed:
@@ -375,10 +380,15 @@ def run_scan(
             bufferbloat_grade=bufferbloat_grade(idle, loaded),
             cloudflare_down_mbps=demo_speed.get("download_mbps"),
             cloudflare_up_mbps=demo_speed.get("upload_mbps"),
-            ndt7_down_mbps=demo_speed.get("ndt7_down_mbps", 918.0),
-            ndt7_up_mbps=demo_speed.get("ndt7_up_mbps", 33.0),
+            ndt7_down_mbps=demo_speed.get("ndt7_down_mbps", 726.8),
+            ndt7_up_mbps=demo_speed.get("ndt7_up_mbps", 40.8),
+            ookla_down_mbps=demo_speed.get("ookla_down_mbps"),
+            ookla_up_mbps=demo_speed.get("ookla_up_mbps"),
+            ookla_latency_ms=12.0,
+            ookla_server=str(demo_speed.get("ookla_server") or ""),
             link_mbps=link_mbps or 1000.0,
-            note="Demo fixtures: Cloudflare and M-Lab ndt7",
+            note="Demo fixtures: Ookla, Cloudflare, and M-Lab ndt7",
+            server="Ookla Speedtest",
         )
         steps.emit("Speed test (demo fixtures)", f"{speed.download_mbps} Mbps down")
     checks.extend(

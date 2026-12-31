@@ -1,0 +1,14 @@
+{
+  "type": "result",
+  "timestamp": "2026-12-31T22:00:00Z",
+  "ping": {"jitter": 0.42, "latency": 12.0, "low": 11.2, "high": 13.1},
+  "download": {"bandwidth": 112697500, "bytes": 900000000, "elapsed": 8000},
+  "upload": {"bandwidth": 5235000, "bytes": 40000000, "elapsed": 8000},
+  "isp": "Xfinity",
+  "server": {
+    "id": 12345,
+    "name": "Comcast",
+    "location": "Richmond, VA",
+    "country": "United States"
+  }
+}

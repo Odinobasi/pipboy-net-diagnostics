@@ -27,7 +27,8 @@ The exe is not code-signed. Windows may show **Windows protected your PC**. Clic
 - Adapter, cable, USB bus, Wi-Fi coexistence, NIC advanced properties, error counters
 - IP, DHCP, APIPA, DNS, proxy, MTU, VPN/virtual adapters, duplicate default routes
 - Gateway ping, traceroute, UPnP/SSDP identity, double-NAT hint, router admin link (no login)
-- Public IP / ISP, DNS timing vs Cloudflare / Google / Quad9, multi-stream Cloudflare speed test, bufferbloat grade
+- Public IP / ISP, DNS timing vs Cloudflare / Google / Quad9, speed test, bufferbloat grade
+- Primary speed test is the official Ookla Speedtest CLI, downloaded on demand after you accept Ookla's license and GDPR notice. Cloudflare and M-Lab ndt7 are shown beside it. The CLI is not bundled in the exe.
 - Windows TCP auto-tuning, RSS, throttling index, services, firewall, background talkers
 - Summary vs your plan, likely bottleneck, prioritized fixes, HTML/text reports, history chart
 - Auto-update from this repo’s latest `v*` GitHub Release on launch and on **REFRESH / UPDATE**
@@ -71,7 +72,7 @@ Last-resort stack resets (`netsh int ip reset`, `netsh winsock reset`, Windows N
 
 1. Bump `__version__` in `src/shelterlink/__init__.py`
 2. Commit and merge to `main`
-3. Tag and push: `git tag v1.0.1 && git push origin v1.0.1`
+3. Tag and push: `git tag v1.0.2 && git push origin v1.0.2`
 4. GitHub Actions builds `ShelterLink-portable.exe` on `windows-latest` and publishes the Release
 
 Keep the asset name `ShelterLink-portable.exe` so auto-update can find it.
