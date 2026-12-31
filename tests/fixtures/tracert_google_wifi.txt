@@ -1,0 +1,8 @@
+Tracing route to 1.1.1.1 over a maximum of 8 hops
+
+  1    <1 ms    <1 ms    <1 ms  192.168.86.1
+  2     9 ms     8 ms     9 ms  10.28.60.211
+  3    11 ms    10 ms    11 ms  96.108.129.81
+  4    13 ms    12 ms    13 ms  24.124.253.105
+
+Trace complete.

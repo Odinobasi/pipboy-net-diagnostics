@@ -52,6 +52,37 @@ def parse_tracert(text: str) -> list[TraceHop]:
     return hops
 
 
+def is_cgnat_ip(ip: str) -> bool:
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        a, b = int(parts[0]), int(parts[1])
+    except ValueError:
+        return False
+    return a == 100 and 64 <= b <= 127
+
+
+def is_home_router_hop(ip: str) -> bool:
+    """Typical customer-router LAN addresses, not ISP gear."""
+    parts = ip.split(".")
+    if len(parts) != 4:
+        return False
+    try:
+        a, b, c, d = (int(p) for p in parts)
+    except ValueError:
+        return False
+    if d != 1:
+        return False
+    if a == 192 and b == 168:
+        return True
+    if a == 10 and b == 0 and c == 0:
+        return True
+    if a == 172 and 16 <= b <= 31:
+        return True
+    return False
+
+
 def is_private_ip(ip: str) -> bool:
     if not ip:
         return False
@@ -75,25 +106,72 @@ def is_private_ip(ip: str) -> bool:
     return False
 
 
-def detect_double_nat(hops: list[TraceHop], gateway: str) -> tuple[bool, str]:
-    """If hop 2 is still a private/CGNAT address, another router is likely in front."""
-    public_seen = False
-    private_after_gw = 0
-    notes = []
+def hop_chain(hops: list[TraceHop], gateway: str) -> str:
+    parts = []
+    if gateway:
+        kind = "private" if is_private_ip(gateway) else "public"
+        parts.append(f"gateway {gateway} ({kind})")
     for hop in hops:
         if not hop.address:
+            parts.append(f"hop {hop.hop} *")
             continue
-        if hop.address == gateway:
+        kind = "private" if is_private_ip(hop.address) else "public"
+        parts.append(f"hop {hop.hop} {hop.address} ({kind})")
+    return "; ".join(parts) if parts else "no hops recorded"
+
+
+def _hop_latency_ms(hop: TraceHop) -> float | None:
+    if not hop.rtts_ms:
+        return None
+    return min(hop.rtts_ms)
+
+
+def classify_nat(hops: list[TraceHop], gateway: str, wan_ip: str = "") -> dict:
+    """Distinguish a second home router from normal ISP private/CGNAT hops."""
+    chain_private = []
+    cgnat = []
+    second = None
+    for hop in hops:
+        if not hop.address or hop.address == gateway:
             continue
-        if is_private_ip(hop.address):
-            private_after_gw += 1
-            notes.append(hop.address)
-        else:
-            public_seen = True
-            break
-    if private_after_gw >= 1 and (public_seen or private_after_gw >= 1):
-        # Hop immediately after the LAN gateway is private => extra NAT.
-        first_after = next((h for h in hops if h.address and h.address != gateway), None)
-        if first_after and is_private_ip(first_after.address):
-            return True, f"Hop after the gateway is still private ({first_after.address})."
-    return False, ""
+        if second is None:
+            second = hop
+        if is_cgnat_ip(hop.address):
+            cgnat.append(hop.address)
+        elif is_private_ip(hop.address):
+            chain_private.append(hop.address)
+
+    if wan_ip and is_private_ip(wan_ip) and not is_cgnat_ip(wan_ip):
+        return {
+            "kind": "double_nat",
+            "detail": f"The router reports a private WAN address ({wan_ip}).",
+        }
+
+    if second and second.address:
+        latency = _hop_latency_ms(second)
+        lan_like = latency is not None and latency <= 3.0
+        if is_home_router_hop(second.address) and lan_like and second.address != gateway:
+            return {
+                "kind": "double_nat",
+                "detail": (
+                    f"Hop after the gateway is {second.address} at {latency:.1f} ms, "
+                    "which looks like a second home router."
+                ),
+            }
+
+    if cgnat:
+        return {
+            "kind": "cgnat",
+            "detail": "ISP network uses CGNAT addressing (" + ", ".join(cgnat) + "), normal.",
+        }
+    if chain_private:
+        return {
+            "kind": "isp_private",
+            "detail": "ISP network uses private addressing (" + ", ".join(chain_private) + "), normal.",
+        }
+    return {"kind": "none", "detail": ""}
+
+
+def detect_double_nat(hops: list[TraceHop], gateway: str) -> tuple[bool, str]:
+    result = classify_nat(hops, gateway)
+    return result["kind"] == "double_nat", result["detail"]

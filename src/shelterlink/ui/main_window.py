@@ -16,10 +16,12 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QSplitter,
     QStatusBar,
@@ -32,7 +34,7 @@ from PySide6.QtWidgets import (
 from ..history import append_history, load_history
 from ..models import ScanReport, Status
 from ..report import save_report
-from ..settings import XFINITY_PLANS, Settings, load_settings, save_settings
+from ..settings import XFINITY_PLANS, Settings, load_settings, plan_up_floor, save_settings
 from ..update.github import apply_update_and_relaunch, check_for_update
 from ..diagnostics.runner import run_scan
 from ..fixes.catalog import FIXES, all_fixes
@@ -43,7 +45,7 @@ from .widgets import Gauge, HistoryChart, MascotLabel, ScanlineOverlay
 
 
 class ScanWorker(QThread):
-    progress = Signal(str)
+    progress = Signal(object)
     speed = Signal(str, float)
     finished_ok = Signal(object)
     failed = Signal(str)
@@ -143,6 +145,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._fixes_tab(), "FIXES")
         self.tabs.addTab(self._log_tab(), "LOG")
         self.tabs.addTab(self._settings_tab(), "DATA")
+        self.tabs.addTab(self._help_tab(), "HELP")
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(root)
         self.setStatusBar(QStatusBar())
@@ -165,6 +168,21 @@ class MainWindow(QMainWindow):
         right = QVBoxLayout()
         self.plan_label = QLabel(self._plan_text())
         right.addWidget(self.plan_label)
+        self.progress_name = QLabel("STANDBY")
+        self.progress_name.setStyleSheet("font-size: 26px;")
+        right.addWidget(self.progress_name)
+        self.progress_step = QLabel("Step 0 of 0")
+        right.addWidget(self.progress_step)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 12)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setMinimumHeight(28)
+        right.addWidget(self.progress_bar)
+        self.live_results = QTextEdit()
+        self.live_results.setReadOnly(True)
+        self.live_results.setMaximumHeight(140)
+        self.live_results.setPlaceholderText("Live results appear here during a scan.")
+        right.addWidget(self.live_results)
         self.status_text = QTextEdit()
         self.status_text.setReadOnly(True)
         right.addWidget(self.status_text, 1)
@@ -200,7 +218,10 @@ class MainWindow(QMainWindow):
         gauges.addWidget(self.up_gauge)
         gauges.addWidget(self.lat_gauge)
         layout.addLayout(gauges, 1)
-        self.speed_label = QLabel("Speed test runs as part of RUN SCAN. Multi-stream Cloudflare, no signup.")
+        self.speed_label = QLabel(
+            "Speed test runs as part of RUN SCAN. 16-stream Cloudflare plus M-Lab ndt7, no signup. "
+            "Gigabit Ethernet typically tops out around 940 Mbps."
+        )
         self.speed_label.setWordWrap(True)
         layout.addWidget(self.speed_label)
         self.bloat_label = QLabel("Bufferbloat grade: —")
@@ -262,7 +283,7 @@ class MainWindow(QMainWindow):
         self.plan_combo = QComboBox()
         for plan in XFINITY_PLANS:
             self.plan_combo.addItem(plan["name"], plan)
-        idx = next((i for i, p in enumerate(XFINITY_PLANS) if p["name"] == self.settings.plan_name), 2)
+        idx = next((i for i, p in enumerate(XFINITY_PLANS) if p["name"] == self.settings.plan_name), 4)
         self.plan_combo.setCurrentIndex(idx)
         self.plan_combo.currentIndexChanged.connect(self._plan_changed)
         self.down_spin = QDoubleSpinBox()
@@ -274,10 +295,21 @@ class MainWindow(QMainWindow):
         form.addRow("Plan", self.plan_combo)
         form.addRow("Download Mbps", self.down_spin)
         form.addRow("Upload Mbps", self.up_spin)
+        self.modem_edit = QLineEdit()
+        self.modem_edit.setPlaceholderText("Optional, e.g. SB6183")
+        self.modem_edit.setText(getattr(self.settings, "modem_model", ""))
+        form.addRow("Modem model", self.modem_edit)
         layout.addWidget(box)
         save_btn = QPushButton("SAVE SETTINGS")
         save_btn.clicked.connect(self._save_plan)
         layout.addWidget(save_btn)
+        note = QLabel(
+            "Upload varies by area. Older Xfinity nodes often provision about 20-40 Mbps up on gigabit; "
+            "mid-split areas are often about 100 Mbps; DOCSIS 4.0 can be symmetrical. "
+            "Pick the tier that matches your Broadband Facts label, or type the exact numbers."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
         about = QLabel(
             "ShelterLink is original software with a retro vault CRT look. "
             "It is not affiliated with any game studio. Fonts: VT323 and Share Tech Mono (SIL OFL)."
@@ -285,6 +317,26 @@ class MainWindow(QMainWindow):
         about.setWordWrap(True)
         layout.addWidget(about)
         layout.addStretch(1)
+        return page
+
+    def _help_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        help_box = QTextEdit()
+        help_box.setReadOnly(True)
+        help_box.setPlainText(
+            "Windows protected your PC (SmartScreen)\n"
+            "This portable exe is not code-signed, so Windows SmartScreen may say "
+            "\"Windows protected your PC\". Click More info, then Run anyway.\n\n"
+            "Administrator\n"
+            "ShelterLink asks for UAC once at launch and runs elevated so adapter and TCP fixes can apply.\n\n"
+            "Hosts file\n"
+            "Custom hosts entries are user-managed and never changed.\n\n"
+            "Upload speeds\n"
+            "Xfinity upload depends on the node. Set your exact plan on the DATA tab.\n\n"
+            "Last-resort resets (never automated): netsh int ip reset, netsh winsock reset, Windows Network reset."
+        )
+        layout.addWidget(help_box)
         return page
 
     def _plan_text(self) -> str:
@@ -301,11 +353,16 @@ class MainWindow(QMainWindow):
         if plan:
             self.down_spin.setValue(plan["down"])
             self.up_spin.setValue(plan["up"])
+            self.settings.plan_up_floor_mbps = float(plan.get("up_floor") or plan_up_floor(plan["name"], plan["up"]))
 
     def _save_plan(self) -> None:
         self.settings.plan_name = self.plan_combo.currentText()
         self.settings.plan_down_mbps = float(self.down_spin.value())
         self.settings.plan_up_mbps = float(self.up_spin.value())
+        plan = self.plan_combo.currentData()
+        if plan:
+            self.settings.plan_up_floor_mbps = float(plan.get("up_floor") or plan_up_floor(self.settings.plan_name, self.settings.plan_up_mbps))
+        self.settings.modem_model = self.modem_edit.text().strip()
         save_settings(self.settings)
         self.plan_label.setText(self._plan_text())
         self.sounds.play("ok")
@@ -314,6 +371,11 @@ class MainWindow(QMainWindow):
         self.sounds.play("click")
         self.scan_btn.setEnabled(False)
         self.statusBar().showMessage("Scanning...")
+        self.progress_name.setText("STARTING SCAN")
+        self.progress_step.setText("Step 0 of 7")
+        self.progress_bar.setValue(0)
+        self.live_results.clear()
+        self.tabs.setCurrentIndex(0)
         self.worker = ScanWorker(self.settings, demo=self.demo, run_speed=True)
         self.worker.progress.connect(self._on_progress)
         self.worker.speed.connect(self._on_speed)
@@ -321,9 +383,23 @@ class MainWindow(QMainWindow):
         self.worker.failed.connect(self._on_fail)
         self.worker.start()
 
-    def _on_progress(self, message: str) -> None:
-        self.statusBar().showMessage(message)
-        self.log.append(message)
+    def _on_progress(self, message) -> None:
+        if isinstance(message, dict):
+            name = str(message.get("name") or "")
+            step = int(message.get("step") or 0)
+            total = int(message.get("total") or 7)
+            line = str(message.get("line") or name)
+            self.progress_name.setText(name.upper())
+            self.progress_step.setText(f"Step {step} of {total}")
+            self.progress_bar.setRange(0, total)
+            self.progress_bar.setValue(step)
+            self.live_results.append(f"[{step}/{total}] {line}")
+            self.statusBar().showMessage(f"{name} ({step}/{total})")
+            self.log.append(f"{name}: {line}")
+            return
+        text = str(message)
+        self.statusBar().showMessage(text)
+        self.log.append(text)
 
     def _on_speed(self, kind: str, value: float) -> None:
         if kind == "down":
@@ -336,7 +412,10 @@ class MainWindow(QMainWindow):
     def _on_fail(self, message: str) -> None:
         self.scan_btn.setEnabled(True)
         self.sounds.play("warn")
-        QMessageBox.warning(self, "Scan failed", message)
+        self.progress_name.setText("SCAN INTERRUPTED")
+        self.live_results.append("Scan could not finish: " + message)
+        self.statusBar().showMessage("Scan interrupted: " + message)
+        self.log.append("Scan interrupted: " + message)
 
     def _on_report(self, report: ScanReport) -> None:
         self.report = report
@@ -356,6 +435,9 @@ class MainWindow(QMainWindow):
         append_history(report)
         self._refresh_history()
         self.sounds.play("ok" if ok else "warn")
+        self.progress_name.setText("SCAN COMPLETE")
+        self.progress_step.setText(f"Step {self.progress_bar.maximum()} of {self.progress_bar.maximum()}")
+        self.progress_bar.setValue(self.progress_bar.maximum())
         self.statusBar().showMessage("Scan complete." + (" (demo fixtures)" if report.demo else ""))
         self.log.append(f"Overall {report.overall.value}: {report.bottleneck}")
 
@@ -401,9 +483,18 @@ class MainWindow(QMainWindow):
         pct = ""
         if report.speed.download_mbps and report.plan_down_mbps:
             pct = f" ({100 * report.speed.download_mbps / report.plan_down_mbps:.0f}% of plan)"
+        link = f"  ·  Link {report.speed.link_mbps:.0f} Mbps" if report.speed.link_mbps else ""
+        providers = []
+        if report.speed.cloudflare_down_mbps is not None:
+            providers.append(
+                f"Cloudflare {report.speed.cloudflare_down_mbps:.0f}/{report.speed.cloudflare_up_mbps or 0:.0f}"
+            )
+        if report.speed.ndt7_down_mbps is not None:
+            providers.append(f"ndt7 {report.speed.ndt7_down_mbps:.0f}/{report.speed.ndt7_up_mbps or 0:.0f}")
+        provider_txt = ("  ·  " + "  ·  ".join(providers)) if providers else ""
         self.speed_label.setText(
-            f"Download {report.speed.download_mbps} Mbps{pct}  ·  Upload {report.speed.upload_mbps} Mbps  ·  "
-            f"Server {report.speed.server}"
+            f"Best download {report.speed.download_mbps} Mbps{pct}  ·  Best upload {report.speed.upload_mbps} Mbps"
+            f"{link}{provider_txt}  ·  {report.speed.server}"
         )
         self.bloat_label.setText(
             f"Bufferbloat grade: {report.speed.bufferbloat_grade}   "
@@ -414,15 +505,20 @@ class MainWindow(QMainWindow):
     def _fill_fixes(self, report: ScanReport) -> None:
         self.fix_list.clear()
         seen = set()
+        recommended = []
         for check in report.checks:
             if check.fix_id and check.fix_id in FIXES and check.status in {Status.WARN, Status.FAIL}:
                 if check.fix_id in seen:
                     continue
                 seen.add(check.fix_id)
-                fix = FIXES[check.fix_id]
-                item = QListWidgetItem(f"{fix.title}  —  {check.summary}")
-                item.setData(Qt.ItemDataRole.UserRole, fix.id)
-                self.fix_list.addItem(item)
+                recommended.append(check)
+        recommended.sort(key=lambda c: 0 if c.fix_id == "disable_eee" else 1)
+        for check in recommended:
+            fix = FIXES[check.fix_id]
+            prefix = "RECOMMENDED: " if check.fix_id == "disable_eee" else ""
+            item = QListWidgetItem(f"{prefix}{fix.title}  —  {check.summary}  (Undo available after apply)")
+            item.setData(Qt.ItemDataRole.UserRole, fix.id)
+            self.fix_list.addItem(item)
         if self.fix_list.count() == 0:
             self.fix_list.addItem("No automatic fixes recommended. Hardware advice is on the LINK tab.")
 

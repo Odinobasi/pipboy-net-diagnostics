@@ -37,6 +37,7 @@ def demo_snapshot() -> dict:
         "isp": "Comcast Cable Communications, LLC",
         "org": "Xfinity",
         "gateway_model": "Xfinity XB7 Gateway",
+        "modem": {"reachable": False},
         "upnp": True,
         "mtu": 1500,
         "dns_timings": {
@@ -63,10 +64,18 @@ def demo_snapshot() -> dict:
         "services": {
             "Dhcp": "Running",
             "Dnscache": "Running",
-            "NlaSvc": "Running",
+            "NlaSvc": "Stopped",
             "nsi": "Running",
             "WlanSvc": "Running",
         },
+        "service_start": {
+            "Dhcp": "Automatic",
+            "Dnscache": "Automatic",
+            "NlaSvc": "Manual",
+            "nsi": "Automatic",
+            "WlanSvc": "Manual",
+        },
+        "connectivity": "Internet",
         "firewall": "Private: On",
         "hogs": [
             {"name": "chrome.exe", "mbps": 1.2},

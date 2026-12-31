@@ -68,6 +68,12 @@ class SpeedSample:
     upload_latency_ms: float | None = None
     bufferbloat_grade: str | None = None
     server: str = "Cloudflare"
+    cloudflare_down_mbps: float | None = None
+    cloudflare_up_mbps: float | None = None
+    ndt7_down_mbps: float | None = None
+    ndt7_up_mbps: float | None = None
+    link_mbps: float | None = None
+    note: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

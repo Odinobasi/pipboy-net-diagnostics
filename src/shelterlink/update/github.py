@@ -91,13 +91,16 @@ def apply_update_and_relaunch(download_url: str) -> str:
     if os.name != "nt":
         return f"Downloaded update to {new_exe}"
     bat = tmp_dir / "swap.bat"
+    # Wait for this process to exit, replace the portable exe, then relaunch.
+    # The v1.0.1 exe embeds requireAdministrator, so Windows elevates on start.
+    # Start-Process -Verb RunAs is a fallback if the manifest prompt is skipped.
     bat.write_text(
         "\r\n".join(
             [
                 "@echo off",
-                "ping 127.0.0.1 -n 3 > nul",
+                "ping 127.0.0.1 -n 4 > nul",
                 f'copy /Y "{new_exe}" "{current}"',
-                f'start "" "{current}"',
+                f'powershell -NoProfile -Command "Start-Process -FilePath \'{current}\' -Verb RunAs"',
                 "del \"%~f0\"",
             ]
         ),

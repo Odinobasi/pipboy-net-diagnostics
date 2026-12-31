@@ -38,7 +38,10 @@ PS_USB = (
 )
 PS_SERVICES = (
     "Get-Service Dhcp,Dnscache,NlaSvc,nsi,WlanSvc -ErrorAction SilentlyContinue | "
-    "Select-Object Name,Status | ConvertTo-Json"
+    "Select-Object Name,Status,StartType | ConvertTo-Json"
+)
+PS_CONNECTIVITY = (
+    "Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,IPv4Connectivity,IPv6Connectivity | ConvertTo-Json"
 )
 PS_PROXY = (
     "Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings' | "
@@ -96,7 +99,9 @@ def collect_windows(include_speed_deps: bool = True) -> dict[str, Any]:
     _, extra, _ = run_powershell(PS_TCP_EXTRA)
     snap["tcp_extra"] = _parse_json_obj(extra)
     _, services, _ = run_powershell(PS_SERVICES)
-    snap["services"] = _parse_services(services)
+    snap["services"], snap["service_start"] = _parse_services(services)
+    _, conn, _ = run_powershell(PS_CONNECTIVITY)
+    snap["connectivity"] = _parse_connectivity(conn)
     _, fw, _ = run_command(["netsh", "advfirewall", "show", "currentprofile"], timeout=15)
     snap["firewall"] = fw.strip().splitlines()[0] if fw.strip() else ""
     snap["hogs"] = _hogs()
@@ -112,12 +117,55 @@ def collect_windows(include_speed_deps: bool = True) -> dict[str, Any]:
         if name:
             gateway_model = name
             break
-    if not gateway_model:
-        gateway_model = http_title("http://10.0.0.1") or http_title("http://192.168.1.1")
+    gateway_ip = _gateway_from_ipconfig(snap.get("ipconfig") or "")
+    if not gateway_model and gateway_ip:
+        gateway_model = http_title(f"http://{gateway_ip}")
     snap["gateway_model"] = gateway_model
+    snap["gateway_ip"] = gateway_ip
     snap["upnp"] = upnp
-    snap["mtu"] = path_mtu()
+    snap["wan_ip"] = _upnp_wan_ip(devices)
+    try:
+        from .modem import read_modem_status
+
+        snap["modem"] = read_modem_status()
+    except Exception:
+        snap["modem"] = {"reachable": False}
+    try:
+        snap["mtu"] = path_mtu()
+    except Exception:
+        snap["mtu"] = None
     return snap
+
+
+def _gateway_from_ipconfig(text: str) -> str:
+    from ..parsers.ipconfig import parse_ipconfig
+
+    cfg = parse_ipconfig(text)
+    for adapter in cfg.adapters:
+        if adapter.gateway:
+            return adapter.gateway[0]
+    return ""
+
+
+def _upnp_wan_ip(devices: list[dict]) -> str:
+    """Best-effort read of the IGD external address. Empty if unavailable."""
+    for device in devices:
+        location = device.get("location") or ""
+        if not location:
+            continue
+        try:
+            from .probes import fetch_text
+
+            xml = fetch_text(location, timeout=3.0)
+        except Exception:
+            continue
+        if "WANIPConnection" not in xml and "WANPPPConnection" not in xml:
+            continue
+        # A full SOAP query is optional; skip if the description does not already include an address.
+        match = __import__("re").search(r"<NewExternalIPAddress>([^<]+)</NewExternalIPAddress>", xml)
+        if match:
+            return match.group(1).strip()
+    return ""
 
 
 def _infer_usb_speed(usb_json: str) -> str:
@@ -146,19 +194,35 @@ def _parse_proxy(text: str) -> dict[str, Any]:
     return {"enabled": enabled, "server": str(data.get("ProxyServer") or ""), "pac": str(data.get("AutoConfigURL") or "")}
 
 
-def _parse_services(text: str) -> dict[str, str]:
+def _parse_services(text: str) -> tuple[dict[str, str], dict[str, str]]:
     try:
         data = json.loads(text) if text.strip() else []
     except json.JSONDecodeError:
-        return {}
+        return {}, {}
     if isinstance(data, dict):
         data = [data]
-    result = {}
+    status_map: dict[str, str] = {}
+    start_map: dict[str, str] = {}
     for item in data:
         name = str(item.get("Name") or "")
-        status = item.get("Status")
-        result[name] = str(status)
-    return result
+        status_map[name] = str(item.get("Status"))
+        if item.get("StartType") is not None:
+            start_map[name] = str(item.get("StartType"))
+    return status_map, start_map
+
+
+def _parse_connectivity(text: str) -> str:
+    try:
+        data = json.loads(text) if text.strip() else []
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(data, dict):
+        data = [data]
+    values = [str(item.get("IPv4Connectivity") or "") for item in data]
+    for value in values:
+        if value.lower() in {"internet", "4"}:
+            return "Internet"
+    return values[0] if values else ""
 
 
 def _hogs() -> list[dict[str, Any]]:

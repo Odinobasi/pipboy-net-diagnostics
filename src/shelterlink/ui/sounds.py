@@ -1,4 +1,8 @@
-"""Tiny generated click/beep tones with a mute switch."""
+"""Tiny generated click/beep tones with a mute switch.
+
+QtMultimedia is imported lazily. A missing multimedia backend must not
+prevent the main window from opening.
+"""
 
 from __future__ import annotations
 
@@ -6,10 +10,6 @@ import math
 import struct
 import wave
 from io import BytesIO
-
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice
-from PySide6.QtMultimedia import QSoundEffect
-from PySide6.QtCore import QUrl
 
 
 def _wav_bytes(freq: float, ms: int = 70, volume: float = 0.25) -> bytes:
@@ -32,44 +32,35 @@ def _wav_bytes(freq: float, ms: int = 70, volume: float = 0.25) -> bytes:
 class SoundBoard:
     def __init__(self) -> None:
         self.muted = False
-        self._effects: dict[str, QSoundEffect] = {}
-        self._buffers: list[QBuffer] = []
+        self._effects: dict[str, object] = {}
+        self._raw: dict[str, bytes] = {}
         try:
-            self._load("click", 880, 40)
-            self._load("ok", 660, 90)
-            self._load("warn", 320, 120)
+            self._raw["click"] = _wav_bytes(880, 40)
+            self._raw["ok"] = _wav_bytes(660, 90)
+            self._raw["warn"] = _wav_bytes(320, 120)
         except Exception:
-            self._effects = {}
-
-    def _load(self, name: str, freq: float, ms: int) -> None:
-        data = QByteArray(_wav_bytes(freq, ms))
-        buffer = QBuffer()
-        buffer.setData(data)
-        buffer.open(QIODevice.OpenModeFlag.ReadOnly)
-        effect = QSoundEffect()
-        # QSoundEffect prefers a file URL; keep bytes alive via buffer fallback using winsound-less path.
-        self._buffers.append(buffer)
-        self._effects[name] = effect
-        self._raw = getattr(self, "_raw", {})
-        self._raw[name] = bytes(data)
+            self._raw = {}
 
     def play(self, name: str = "click") -> None:
         if self.muted:
             return
-        raw = getattr(self, "_raw", {}).get(name)
+        raw = self._raw.get(name)
         if not raw:
             return
         try:
-            import os
             import tempfile
             from pathlib import Path
+
+            from PySide6.QtCore import QUrl
+            from PySide6.QtMultimedia import QSoundEffect
 
             path = Path(tempfile.gettempdir()) / f"shelterlink-{name}.wav"
             if not path.exists():
                 path.write_bytes(raw)
             effect = self._effects.get(name)
             if effect is None:
-                return
+                effect = QSoundEffect()
+                self._effects[name] = effect
             effect.setSource(QUrl.fromLocalFile(str(path)))
             effect.setVolume(0.35)
             effect.play()
