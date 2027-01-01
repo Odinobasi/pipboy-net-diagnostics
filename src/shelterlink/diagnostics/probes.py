@@ -9,6 +9,8 @@ import time
 import urllib.request
 from typing import Any
 
+from ..https import urlopen
+
 DNS_NAMES = ["example.com", "cloudflare.com", "wikipedia.org", "microsoft.com"]
 RESOLVERS = {
     "cloudflare": "1.1.1.1",
@@ -19,7 +21,7 @@ RESOLVERS = {
 
 def fetch_text(url: str, timeout: float = 8.0) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "ShelterLink/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urlopen(req, timeout=timeout) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 

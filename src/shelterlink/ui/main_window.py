@@ -186,6 +186,11 @@ class MainWindow(QMainWindow):
         self.status_text = QTextEdit()
         self.status_text.setReadOnly(True)
         right.addWidget(self.status_text, 1)
+        self.update_label = QLabel("")
+        self.update_label.setWordWrap(True)
+        self.update_label.setOpenExternalLinks(True)
+        self.update_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        right.addWidget(self.update_label)
         self.hosts_label = QLabel("Hosts: not scanned yet. User-managed, never modified.")
         self.hosts_label.setWordWrap(True)
         right.addWidget(self.hosts_label)
@@ -663,8 +668,18 @@ class MainWindow(QMainWindow):
 
     def _on_update_info(self, info: dict) -> None:
         if not info.get("ok"):
-            self.statusBar().showMessage("Update check skipped: " + str(info.get("error")))
+            from ..crashlog import write_log
+
+            error = str(info.get("error") or "unknown error")
+            page = str(info.get("release_page") or "https://github.com/Odinobasi/pipboy-net-diagnostics/releases/latest")
+            write_log("Update check failed: " + error)
+            self.update_label.setText(
+                "Update check failed. Download the latest release manually: "
+                f'<a href="{page}">{page}</a><br>{error}'
+            )
+            self.statusBar().showMessage("Update check failed. See the status area for the download link.")
             return
+        self.update_label.setText("")
         if info.get("update") and info.get("url"):
             if QMessageBox.question(
                 self,

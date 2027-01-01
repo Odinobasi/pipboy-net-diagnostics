@@ -6,11 +6,15 @@ datas = [
     ("tests/fixtures", "tests/fixtures"),
 ]
 binaries = []
-hiddenimports = ["dns", "dns.resolver", "PySide6.QtMultimedia"]
+hiddenimports = ["dns", "dns.resolver", "PySide6.QtMultimedia", "certifi", "truststore"]
 tmp_ret = collect_all("PySide6")
 datas += tmp_ret[0]
 binaries += tmp_ret[1]
 hiddenimports += tmp_ret[2]
+certifi_ret = collect_all("certifi")
+datas += certifi_ret[0]
+binaries += certifi_ret[1]
+hiddenimports += certifi_ret[2]
 
 a = Analysis(
     ["run_shelterlink.py"],
