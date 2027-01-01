@@ -6,7 +6,7 @@ import os
 import webbrowser
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QEvent, QThread, Signal
 from PySide6.QtGui import QCloseEvent, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -39,6 +39,7 @@ from ..update.github import apply_update_and_relaunch, check_for_update
 from ..diagnostics.runner import run_scan
 from ..fixes.catalog import FIXES, all_fixes
 from ..fixes.executor import apply_fix, undo_last
+from .chrome import apply_themed_titlebar, load_app_icon
 from .sounds import SoundBoard
 from .theme import AMBER, GREEN, GREEN_BRIGHT, RED
 from .widgets import Gauge, HistoryChart, MascotLabel, ScanlineOverlay
@@ -87,6 +88,9 @@ class MainWindow(QMainWindow):
         self.report: ScanReport | None = None
         self.worker: ScanWorker | None = None
         self.setWindowTitle("ShelterLink Network Terminal")
+        icon = load_app_icon()
+        if not icon.isNull():
+            self.setWindowIcon(icon)
         self.resize(self.settings.window_width, self.settings.window_height)
         if self.settings.window_x is not None and self.settings.window_y is not None:
             self.move(self.settings.window_x, self.settings.window_y)
@@ -690,7 +694,14 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().showMessage(f"ShelterLink {info.get('current')} is current.")
 
+    def event(self, event) -> bool:  # noqa: N802
+        handled = super().event(event)
+        if event.type() == QEvent.Type.WinIdChange:
+            apply_themed_titlebar(self)
+        return handled
+
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        apply_themed_titlebar(self)
         self.overlay.setGeometry(self.rect())
         self.overlay.raise_()
