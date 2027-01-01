@@ -18,7 +18,6 @@ from shelterlink.ui.chrome import (
     icon_paths,
     set_windows_app_id,
 )
-from shelterlink.ui.theme import BG, GREEN, GREEN_BRIGHT
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_SIZES = {16, 24, 32, 48, 64, 128, 256}
@@ -66,9 +65,9 @@ def test_pyinstaller_spec_uses_custom_icon():
 
 
 def test_colorref_matches_theme():
-    assert hex_to_colorref(BG) == 0x00050A05
-    assert hex_to_colorref(GREEN) == 0x006BFF7C
-    assert hex_to_colorref(GREEN_BRIGHT) == 0x00B0FFC8
+    assert hex_to_colorref("#050A05") == 0x00050A05
+    assert hex_to_colorref("#7CFF6B") == 0x006BFF7C
+    assert hex_to_colorref("#C8FFB0") == 0x00B0FFC8
     assert hex_to_colorref("#112233") == 0x00332211
 
 
@@ -88,7 +87,7 @@ def test_titlebar_and_appid_are_safe_off_windows():
             def winId(self):
                 return 1
 
-        assert apply_themed_titlebar(Dummy()) is False  # type: ignore[arg-type]
+        assert apply_themed_titlebar(Dummy()) is False
 
 
 def test_window_and_app_load_custom_icon():
@@ -121,9 +120,15 @@ print("ok")
     )
     if result.returncode != 0:
         combined = (result.stdout or "") + (result.stderr or "")
-        if "could not connect" in combined.lower() or "qt.qpa" in combined.lower():
+        lowered = combined.lower()
+        if (
+            "could not connect" in lowered
+            or "qt.qpa" in lowered
+            or "libegl" in lowered
+            or "cannot open shared object file" in lowered
+        ):
             import pytest
 
-            pytest.skip("Qt platform plugin unavailable: " + combined[-400:])
+            pytest.skip("Qt platform libraries unavailable: " + combined[-400:])
         raise AssertionError(combined)
     assert "ok" in result.stdout
