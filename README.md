@@ -72,7 +72,7 @@ Last-resort stack resets (`netsh int ip reset`, `netsh winsock reset`, Windows N
 
 1. Bump `__version__` in `src/shelterlink/__init__.py`
 2. Commit and merge to `main`
-3. Tag and push: `git tag v1.0.2 && git push origin v1.0.2`
+3. Tag and push: `git tag v1.0.3 && git push origin v1.0.3`
 4. GitHub Actions builds `ShelterLink-portable.exe` on `windows-latest` and publishes the Release
 
 Keep the asset name `ShelterLink-portable.exe` so auto-update can find it.

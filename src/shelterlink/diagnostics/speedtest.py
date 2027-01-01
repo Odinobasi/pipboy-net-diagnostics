@@ -8,8 +8,19 @@ import time
 import urllib.request
 from typing import Callable
 
+from ..https import urlopen
 from ..models import SpeedSample
 from .scoring import bufferbloat_grade
+
+HTTPS_ERRORS: list[str] = []
+_HTTPS_LOCK = threading.Lock()
+
+
+def _record_https_error(exc: BaseException) -> None:
+    text = str(exc)
+    with _HTTPS_LOCK:
+        if text not in HTTPS_ERRORS:
+            HTTPS_ERRORS.append(text)
 
 DOWN_URL = "https://speed.cloudflare.com/__down?bytes={bytes}"
 UP_URL = "https://speed.cloudflare.com/__up"
@@ -20,14 +31,15 @@ def _http_download(nbytes: int, stop: threading.Event, counter: list[int], lock:
     url = DOWN_URL.format(bytes=nbytes)
     req = urllib.request.Request(url, headers={"User-Agent": "ShelterLink/1.0"})
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urlopen(req, timeout=20) as resp:
             while not stop.is_set():
                 chunk = resp.read(64 * 1024)
                 if not chunk:
                     break
                 with lock:
                     counter[0] += len(chunk)
-    except Exception:
+    except Exception as exc:
+        _record_https_error(exc)
         return
 
 
@@ -42,12 +54,13 @@ def _http_upload(nbytes: int, stop: threading.Event, counter: list[int], lock: t
                 method="POST",
                 headers={"User-Agent": "ShelterLink/1.0", "Content-Type": "application/octet-stream"},
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urlopen(req, timeout=20) as resp:
                 resp.read()
             sent += len(payload)
             with lock:
                 counter[0] += len(payload)
-        except Exception:
+        except Exception as exc:
+            _record_https_error(exc)
             return
 
 
@@ -141,6 +154,7 @@ def run_speed_test(
     ookla_accepted: bool = False,
     ookla_server_id: str = "",
 ) -> SpeedSample:
+    HTTPS_ERRORS.clear()
     idle = measure_latency()
     if progress:
         progress("idle", idle or 0)
@@ -153,8 +167,13 @@ def run_speed_test(
         if progress:
             progress("ndt7", 0)
         ndt_down, ndt_up = run_ndt7(seconds=10.0)
-    except Exception:
+        from . import ndt7 as ndt7_mod
+
+        if ndt7_mod.LAST_ERROR:
+            _record_https_error(RuntimeError(ndt7_mod.LAST_ERROR))
+    except Exception as exc:
         ndt_down = ndt_up = None
+        _record_https_error(exc)
     ookla = {"ok": False}
     if ookla_accepted:
         try:
@@ -193,7 +212,9 @@ def run_speed_test(
         note_parts.append("Ookla skipped until the license is accepted")
     if link_mbps:
         note_parts.append(f"adapter link {link_mbps:.0f} Mbps")
-    return SpeedSample(
+    if HTTPS_ERRORS:
+        note_parts.append("HTTPS errors: " + " | ".join(HTTPS_ERRORS[:4]))
+    sample = SpeedSample(
         download_mbps=round(best_down, 1) if best_down is not None else None,
         upload_mbps=round(best_up, 1) if best_up is not None else None,
         idle_latency_ms=None if idle is None else round(idle, 1),
@@ -211,4 +232,6 @@ def run_speed_test(
         ookla_server=str(ookla.get("server") or ""),
         link_mbps=link_mbps,
         note="; ".join(note_parts),
+        https_errors=list(HTTPS_ERRORS),
     )
+    return sample

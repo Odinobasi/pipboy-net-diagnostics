@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import urllib.request
 
+from ..https import urlopen
+
 
 MODEM_URLS = (
     "http://192.168.100.1/",
@@ -16,7 +18,7 @@ MODEM_URLS = (
 
 def _fetch(url: str) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "ShelterLink/1.0.1"})
-    with urllib.request.urlopen(req, timeout=3) as resp:
+    with urlopen(req, timeout=3) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 

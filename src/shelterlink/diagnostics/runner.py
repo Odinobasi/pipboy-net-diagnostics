@@ -366,6 +366,19 @@ def run_scan(
             )
         except Exception as exc:
             checks.append(check("speed_error", "SPEED", "Speed test", Status.WARN, f"Speed test failed: {exc}"))
+        https_errors = getattr(speed, "https_errors", None) or []
+        if https_errors:
+            checks.append(
+                check(
+                    "speed_https",
+                    "SPEED",
+                    "Speed test HTTPS",
+                    Status.WARN,
+                    "A speed-test HTTPS request failed: " + https_errors[0],
+                    detail=" | ".join(https_errors[:4]),
+                    advice="The reported speed may be incomplete because a secure download failed.",
+                )
+            )
     elif demo_speed:
         from .scoring import bufferbloat_grade
 

@@ -78,6 +78,7 @@ class SpeedSample:
     ookla_server: str = ""
     link_mbps: float | None = None
     note: str = ""
+    https_errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

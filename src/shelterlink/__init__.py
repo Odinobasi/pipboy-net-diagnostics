@@ -1,6 +1,6 @@
 """ShelterLink — personal Windows network diagnostics."""
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 APP_NAME = "ShelterLink"
 APP_DISPLAY = "ShelterLink Network Terminal"
 GITHUB_OWNER = "Odinobasi"

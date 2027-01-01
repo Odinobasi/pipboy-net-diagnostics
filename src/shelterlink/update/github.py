@@ -12,9 +12,11 @@ from pathlib import Path
 
 from .. import GITHUB_OWNER, GITHUB_REPO, __version__
 from ..hosts_guard import assert_write_allowed
+from ..https import urlopen
 from ..paths import executable_path, frozen
 
 API = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+RELEASES_PAGE = f"https://github.com/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
 
 
 def _parse_version(tag: str) -> tuple[int, ...]:
@@ -31,7 +33,7 @@ def fetch_latest_release() -> dict:
         API,
         headers={"User-Agent": "ShelterLink-Updater", "Accept": "application/vnd.github+json"},
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urlopen(req, timeout=15) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -54,7 +56,12 @@ def check_for_update() -> dict:
         message = str(exc)
         if "404" in message:
             message = "No GitHub Release published yet."
-        return {"ok": False, "error": message, "update": False}
+        return {
+            "ok": False,
+            "error": message,
+            "update": False,
+            "release_page": RELEASES_PAGE,
+        }
     tag = str(release.get("tag_name") or "")
     newer = _parse_version(tag) > _parse_version(__version__)
     asset = pick_exe_asset(release) if newer else None
@@ -72,7 +79,7 @@ def check_for_update() -> dict:
 def download_asset(url: str, dest: Path) -> Path:
     assert_write_allowed(dest)
     req = urllib.request.Request(url, headers={"User-Agent": "ShelterLink-Updater"})
-    with urllib.request.urlopen(req, timeout=120) as resp, dest.open("wb") as handle:
+    with urlopen(req, timeout=120) as resp, dest.open("wb") as handle:
         while True:
             chunk = resp.read(64 * 1024)
             if not chunk:

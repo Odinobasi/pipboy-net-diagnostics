@@ -19,7 +19,9 @@ import os
 import zipfile
 from pathlib import Path
 from typing import Any
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from ..https import urlopen
 
 from ..cmd import run_command
 from ..hosts_guard import assert_write_allowed
