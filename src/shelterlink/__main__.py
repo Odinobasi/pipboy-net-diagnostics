@@ -48,13 +48,17 @@ def main(argv: list[str] | None = None) -> int:
 
     from PySide6.QtWidgets import QApplication
 
+    from .ui.chrome import apply_app_identity, install_titlebar_theme, set_windows_app_id
     from .ui.main_window import MainWindow
     from .ui.theme import STYLESHEET, app_font, load_fonts
 
+    set_windows_app_id()
     app = QApplication(sys.argv)
     family = load_fonts()
     app.setFont(app_font(family, 16))
     app.setStyleSheet(STYLESHEET)
+    apply_app_identity(app)
+    install_titlebar_theme(app)
     window = MainWindow(demo=args.demo)
     window.show()
     write_log("Main window shown")

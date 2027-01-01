@@ -4,6 +4,8 @@ Personal Windows 10/11 network and internet diagnostics for a home PC on Xfinity
 
 Portable single-file exe. No installer. It asks for Administrator approval once at launch and runs elevated.
 
+The window keeps the native frame (snap, edge resize, min/max/close). On Windows 11 the title bar is painted phosphor green on black; Windows 10 falls back to a dark caption. The exe, taskbar, and title bar use an original vault-door icon.
+
 ## SmartScreen
 
 The exe is not code-signed. Windows may show **Windows protected your PC**. Click **More info**, then **Run anyway**.
@@ -72,7 +74,7 @@ Last-resort stack resets (`netsh int ip reset`, `netsh winsock reset`, Windows N
 
 1. Bump `__version__` in `src/shelterlink/__init__.py`
 2. Commit and merge to `main`
-3. Tag and push: `git tag v1.0.3 && git push origin v1.0.3`
+3. Tag and push: `git tag v1.0.4 && git push origin v1.0.4`
 4. GitHub Actions builds `ShelterLink-portable.exe` on `windows-latest` and publishes the Release
 
 Keep the asset name `ShelterLink-portable.exe` so auto-update can find it.

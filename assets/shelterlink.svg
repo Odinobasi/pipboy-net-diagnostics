@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="ShelterLink vault door">
+  <rect width="256" height="256" fill="#050A05"/>
+  <circle cx="128" cy="128" r="124" fill="#7CFF6B" opacity="0.18"/>
+  <g fill="#3FAF38">
+    <rect x="117" y="6" width="22" height="28" rx="3"/>
+    <rect x="117" y="222" width="22" height="28" rx="3"/>
+    <rect x="6" y="117" width="28" height="22" rx="3"/>
+    <rect x="222" y="117" width="28" height="22" rx="3"/>
+    <rect x="196" y="28" width="22" height="26" rx="3" transform="rotate(30 207 41)"/>
+    <rect x="38" y="28" width="22" height="26" rx="3" transform="rotate(-30 49 41)"/>
+    <rect x="196" y="202" width="22" height="26" rx="3" transform="rotate(-30 207 215)"/>
+    <rect x="38" y="202" width="22" height="26" rx="3" transform="rotate(30 49 215)"/>
+    <rect x="214" y="78" width="26" height="22" rx="3" transform="rotate(60 227 89)"/>
+    <rect x="16" y="78" width="26" height="22" rx="3" transform="rotate(-60 29 89)"/>
+    <rect x="214" y="156" width="26" height="22" rx="3" transform="rotate(-60 227 167)"/>
+    <rect x="16" y="156" width="26" height="22" rx="3" transform="rotate(60 29 167)"/>
+  </g>
+  <circle cx="128" cy="128" r="100" fill="#3FAF38"/>
+  <circle cx="128" cy="128" r="94" fill="#0A1C0C"/>
+  <circle cx="128" cy="128" r="86" fill="none" stroke="#7CFF6B" stroke-width="4"/>
+  <circle cx="128" cy="128" r="74" fill="none" stroke="#3FAF38" stroke-width="3"/>
+  <circle cx="128" cy="128" r="62" fill="#123012"/>
+  <circle cx="128" cy="128" r="56" fill="#040C04"/>
+  <g fill="#C8FFB0">
+    <circle cx="198" cy="157" r="4"/>
+    <circle cx="157" cy="198" r="4"/>
+    <circle cx="99" cy="198" r="4"/>
+    <circle cx="58" cy="157" r="4"/>
+    <circle cx="58" cy="99" r="4"/>
+    <circle cx="99" cy="58" r="4"/>
+    <circle cx="157" cy="58" r="4"/>
+    <circle cx="198" cy="99" r="4"/>
+  </g>
+  <path d="M136 82 A46 46 0 0 1 136 174" fill="none" stroke="#3FAF38" stroke-width="3"/>
+  <path d="M136 92 A36 36 0 0 1 136 164" fill="none" stroke="#3FAF38" stroke-width="3"/>
+  <path d="M136 102 A26 26 0 0 1 136 154" fill="none" stroke="#3FAF38" stroke-width="2.5"/>
+  <polygon fill="#C8FFB0" points="114,66 152,66 130,120 158,120 106,192 126,136 96,136"/>
+</svg>
