@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import os
-
-from PySide6.QtCore import QEvent, QObject
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QWidget
+from typing import Any
 
 from ..paths import asset_path
-from .theme import BG, GREEN, GREEN_BRIGHT
+
+# Keep these in sync with ui.theme so importing chrome does not pull in Qt.
+BG = "#050A05"
+GREEN = "#7CFF6B"
+GREEN_BRIGHT = "#C8FFB0"
 
 APP_USER_MODEL_ID = "Odinobasi.ShelterLink.NetworkTerminal"
 
@@ -34,7 +35,9 @@ def icon_paths() -> list:
     return [asset_path(name) for name in ("shelterlink.ico", "shelterlink.png")]
 
 
-def load_app_icon() -> QIcon:
+def load_app_icon():
+    from PySide6.QtGui import QIcon
+
     icon = QIcon()
     for path in icon_paths():
         if path.exists():
@@ -54,7 +57,7 @@ def set_windows_app_id() -> None:
         return
 
 
-def apply_app_identity(app: QApplication) -> QIcon:
+def apply_app_identity(app: Any):
     set_windows_app_id()
     icon = load_app_icon()
     if not icon.isNull():
@@ -65,7 +68,7 @@ def apply_app_identity(app: QApplication) -> QIcon:
     return icon
 
 
-def apply_themed_titlebar(widget: QWidget) -> bool:
+def apply_themed_titlebar(widget: Any) -> bool:
     """Paint the native Windows caption to match the phosphor CRT theme.
 
     Keeps the standard frame so snap, edge-resize, and min/max/close stay native.
@@ -124,18 +127,20 @@ def _apply_dwm_attributes(hwnd: int) -> bool:
     return applied
 
 
-class TitleBarThemeFilter(QObject):
-    """Re-apply DWM colors whenever a top-level window is shown or recreated."""
+def install_titlebar_theme(app: Any):
+    from PySide6.QtCore import QEvent, QObject
+    from PySide6.QtWidgets import QWidget
 
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if event.type() in (QEvent.Type.Show, QEvent.Type.WinIdChange, QEvent.Type.WindowActivate):
-            widget = watched if isinstance(watched, QWidget) else None
-            if widget is not None and widget.isWindow():
-                apply_themed_titlebar(widget)
-        return False
+    class TitleBarThemeFilter(QObject):
+        """Re-apply DWM colors whenever a top-level window is shown or recreated."""
 
+        def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+            if event.type() in (QEvent.Type.Show, QEvent.Type.WinIdChange, QEvent.Type.WindowActivate):
+                widget = watched if isinstance(watched, QWidget) else None
+                if widget is not None and widget.isWindow():
+                    apply_themed_titlebar(widget)
+            return False
 
-def install_titlebar_theme(app: QApplication) -> TitleBarThemeFilter:
     filt = TitleBarThemeFilter(app)
     app.installEventFilter(filt)
     return filt
